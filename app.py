@@ -28,6 +28,8 @@ from nta_utils import (
     extract_final_titres_openpyxl as extract_final_titres_xlwings,
     save_template_path,
     load_template_path,
+    save_duplicate_template_path,
+    load_duplicate_template_path,
     load_settings,
     save_settings,
     generate_sigmoid_csv,
@@ -35,6 +37,7 @@ from nta_utils import (
     count_errors_from_workbook,
     validate_csv_mode,
     DEFAULT_SETTINGS,
+    get_section_defs,
 )
 
 in_memory_files = {}  # Key: UUID, Value: BytesIO
@@ -56,6 +59,7 @@ logger = logging.getLogger("ntaweb")
 def index():
     settings = load_settings()
     settings["template_path"] = load_template_path()
+    settings["duplicate_template_path"] = load_duplicate_template_path()
     return render_template("index.html", settings=settings)
 
 
@@ -133,6 +137,11 @@ def settings():
 
     current_settings["template_path"] = current_template_path
 
+    try:
+        current_settings["duplicate_template_path"] = load_duplicate_template_path()
+    except FileNotFoundError:
+        current_settings["duplicate_template_path"] = None
+
     return render_template("settings.html", settings=current_settings, default_templates=default_templates)
 
 
@@ -179,6 +188,33 @@ def save_template_selection():
 
     flash("Template saved.", "success")
     return redirect(url_for("settings"))
+
+
+@app.route("/save_duplicate_template", methods=["POST"])
+def save_duplicate_template():
+    """Save the duplicate assay Excel template."""
+    file = request.files.get("duplicate_template_file")
+    if file and file.filename.endswith(".xlsx"):
+        filename = f"duplicate_template_{uuid.uuid4().hex}.xlsx"
+        filepath = os.path.join("excel_templates", filename)
+        os.makedirs("excel_templates", exist_ok=True)
+        file.save(filepath)
+        save_duplicate_template_path(filepath)
+        flash("Duplicate template saved.", "success")
+    else:
+        flash("Please upload a valid .xlsx file.", "danger")
+    return redirect(url_for("settings"))
+
+
+@app.route("/download_duplicate_template")
+def download_duplicate_template():
+    """Download the currently saved duplicate assay template."""
+    path = load_duplicate_template_path()
+    if not path or not os.path.exists(path):
+        flash("No duplicate template is currently set.", "warning")
+        return redirect(url_for("index"))
+    return send_file(os.path.abspath(path), as_attachment=True,
+                     download_name=os.path.basename(path))
 
 
 def _run_r_in_background(file_id, excel_path, output_plot_path, r_cmd):
@@ -248,13 +284,16 @@ def process():
         flash("No CSV file uploaded.", "danger")
         return redirect(url_for("index"))
 
-    assay_title = request.form.get("assay_title", "")
-    pseudotypes = request.form.get("pseudotype_text", "").strip()
-    sample_ids = request.form.get("sample_id_text", "")
-    data_mode = request.form.get("data_mode", "standard")
+    assay_title  = request.form.get("assay_title", "")
+    pseudotypes  = request.form.get("pseudotype_text", "").strip()
+    sample_ids   = request.form.get("sample_id_text", "")
+    data_mode    = request.form.get("data_mode", "standard")
+    assay_layout = request.form.get("assay_layout", "triplicate")
 
     if data_mode not in ("data_only", "standard"):
         data_mode = "standard"
+    if assay_layout not in ("triplicate", "duplicate"):
+        assay_layout = "triplicate"
 
     if not pseudotypes:
         flash("Please enter at least one pseudotype name.", "danger")
@@ -292,7 +331,10 @@ def process():
     csv_bytes.seek(0)
 
     try:
-        template_path = load_template_path()
+        if assay_layout == "duplicate":
+            template_path = load_duplicate_template_path()
+        else:
+            template_path = load_template_path()
     except Exception as e:
         flash(str(e), "danger")
         return redirect(url_for("index"))
@@ -314,20 +356,22 @@ def process():
         sample_id_text=sample_ids,
         data_mode=data_mode,
         plate_configs=plate_configs,
+        assay_mode=assay_layout,
     )
     logger.info("EXCEL    workbook built in %.1fs", time.time() - _t)
 
     _t = time.time()
-    extract_final_titres_xlwings(output_bytes)
+    extract_final_titres_xlwings(output_bytes, assay_mode=assay_layout)
 
     from nta_utils import add_default_to_final_titres
-    add_default_to_final_titres(output_bytes)
+    add_default_to_final_titres(output_bytes, assay_mode=assay_layout)
     logger.info("EXTRACT  final titres written in %.1fs", time.time() - _t)
 
     # ── Error flagging (if enabled in settings) ──
     if settings.get("error_flagging", False):
         _t = time.time()
-        flag_triplicate_errors(output_bytes, threshold_log2=settings.get("outlier_threshold_log2", 1.0))
+        flag_triplicate_errors(output_bytes, threshold_log2=settings.get("outlier_threshold_log2", 1.0),
+                               assay_mode=assay_layout)
         from nta_utils import count_errors_from_workbook
         _err_count, _ = count_errors_from_workbook(output_bytes.getvalue())
         logger.info("FLAGS    error flagging complete in %.1fs (%d flagged)", time.time() - _t, _err_count)
@@ -341,6 +385,7 @@ def process():
         "name": filename,
         "summary_plot": None,
         "plots_ready": False,
+        "assay_layout": assay_layout,
     }
     session["file_id"] = file_id
 
@@ -378,6 +423,8 @@ def process():
         q1_colour, q2_colour, q3_colour, q4_colour,
         plot_title,
         q1_flag, q2_flag, q3_flag, q4_flag,
+        assay_layout,
+        "true", "true",   # s5_flag, s6_flag (always on for initial render)
     ]
 
     logger.info("R SCRIPT launching in background for %s", file_id)
@@ -434,6 +481,7 @@ def linear_results(file_id):
         excel_file_id=file_id,
         filename=file_info.get("name", "results.xlsx"),
         settings=load_settings(),
+        assay_layout=file_info.get("assay_layout", "triplicate"),
     )
 
 
@@ -469,6 +517,9 @@ def linear_summary_data(file_id):
 
         num_plates = sum(1 for s in plate_sheets if _plate_has_data(wb[s]))
 
+        assay_layout = file_info.get("assay_layout", "triplicate")
+        section_defs = get_section_defs(assay_layout)
+
         pseudotypes = set()
         num_quadrants = 0
         num_labelled = 0
@@ -477,9 +528,9 @@ def linear_summary_data(file_id):
 
         for sheet_name in plate_sheets:
             ws = wb[sheet_name]
-            for pt_cell, sid_cell in [('B3','B4'), ('E3','E4'), ('H3','H4'), ('K3','K4')]:
-                pt_val = ws[pt_cell].value
-                sid_val = ws[sid_cell].value
+            for sd in section_defs:
+                pt_val = ws[sd["pt_cell"]].value
+                sid_val = ws[sd["sid_cell"]].value
                 if pt_val and str(pt_val).strip():
                     pseudotypes.add(str(pt_val).strip())
                     num_quadrants += 1
@@ -518,11 +569,11 @@ def linear_summary_data(file_id):
         return jsonify({"status": "error", "message": str(e)})
 
 
-def _compute_boxplot_data(file_bytes, threshold_pct):
+def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
     """
     Compute NT titres for box plot using the same formula as the Excel template.
 
-    For each replicate column (3 per quadrant) on each Plate sheet:
+    For each replicate column on each Plate sheet:
       NSC     = luminescence at row 12 (no-serum control, index 7 in 0-based)
       target  = NSC × (1 - threshold_pct/100)  e.g. NT50 → NSC × 0.5
       P16     = last 0-based index (0–7) where lum ≤ target
@@ -555,12 +606,7 @@ def _compute_boxplot_data(file_bytes, threshold_pct):
 
     wb = load_workbook(BytesIO(file_bytes), data_only=True)
 
-    quad_defs = [
-        {"pt_cell": "B3", "sid_cell": "B4", "cols": ["B", "C", "D"]},
-        {"pt_cell": "E3", "sid_cell": "E4", "cols": ["E", "F", "G"]},
-        {"pt_cell": "H3", "sid_cell": "H4", "cols": ["H", "I", "J"]},
-        {"pt_cell": "K3", "sid_cell": "K4", "cols": ["K", "L", "M"]},
-    ]
+    quad_defs = get_section_defs(assay_mode)
 
     plate_sheets = sorted(
         [s for s in wb.sheetnames if re.match(r"^Plate\d+$", s)],
@@ -705,16 +751,17 @@ def boxplot_data(file_id):
 
     include_boundary = request.args.get("boundary", "false").lower() == "true"
 
-    q_active = {
-        "Q1": request.args.get("q1", "true").lower() != "false",
-        "Q2": request.args.get("q2", "true").lower() != "false",
-        "Q3": request.args.get("q3", "true").lower() != "false",
-        "Q4": request.args.get("q4", "true").lower() != "false",
-    }
-
     try:
         file_info = in_memory_files[file_id]
         file_bytes = file_info["data"]
+        assay_layout = file_info.get("assay_layout", "triplicate")
+        section_defs = get_section_defs(assay_layout)
+
+        # Build section-active flags from query params (s1–s6 for duplicate, q1–q4 for triplicate)
+        section_active = {}
+        for sd in section_defs:
+            name = sd["name"].lower()  # e.g. "q1" or "s1"
+            section_active[sd["name"]] = request.args.get(name, "true").lower() != "false"
 
         # ── Cache hit (raw data — boundary filtering applied per-request) ──
         bp_cache = file_info.get("boxplot_cache", {})
@@ -725,7 +772,7 @@ def boxplot_data(file_id):
             # ── Compute ──────────────────────────────────────────────
             logger.info("BOXPLOT  NT%s — computing …", threshold)
             _t = time.time()
-            raw_grouped = _compute_boxplot_data(file_bytes, int(threshold))
+            raw_grouped = _compute_boxplot_data(file_bytes, int(threshold), assay_mode=assay_layout)
             logger.info("BOXPLOT  NT%s — done in %.2fs", threshold, time.time() - _t)
             file_info.setdefault("boxplot_cache", {})[threshold] = {
                 "titre_label": f"NT{threshold}",
@@ -749,15 +796,14 @@ def boxplot_data(file_id):
             if kept:
                 filtered[pt] = kept
 
-        # ── Filter to active quadrants ───────────────────────────────
-        q_pt_cells = {"Q1": "B3", "Q2": "E3", "Q3": "H3", "Q4": "K3"}
+        # ── Filter to active sections ────────────────────────────────
         wb_f = load_workbook(BytesIO(file_bytes), data_only=True)
         allowed = set()
         for sheet in [s for s in wb_f.sheetnames if re.match(r"^Plate\d+$", s)]:
             ws_f = wb_f[sheet]
-            for q, cell in q_pt_cells.items():
-                if q_active[q]:
-                    val = ws_f[cell].value
+            for sd in section_defs:
+                if section_active.get(sd["name"], True):
+                    val = ws_f[sd["pt_cell"]].value
                     if val and str(val).strip():
                         allowed.add(str(val).strip())
         if allowed:
@@ -889,25 +935,26 @@ def generate_graphs():
     q3_colour = colours.get("Q3", default_colours["Q3"])
     q4_colour = colours.get("Q4", default_colours["Q4"])
 
+    assay_layout = file_info.get("assay_layout", "triplicate")
+    is_duplicate = (assay_layout == "duplicate")
+    sec_keys = ["S1","S2","S3","S4","S5","S6"] if is_duplicate else ["Q1","Q2","Q3","Q4"]
+
     if graph_quadrants:
         try:
-            qdata  = json.loads(graph_quadrants)
-            q1_flag = str(qdata.get("Q1", True)).lower()
-            q2_flag = str(qdata.get("Q2", True)).lower()
-            q3_flag = str(qdata.get("Q3", True)).lower()
-            q4_flag = str(qdata.get("Q4", True)).lower()
+            qdata = json.loads(graph_quadrants)
+            sec_flags = [str(qdata.get(k, True)).lower() for k in sec_keys]
         except (json.JSONDecodeError, ValueError):
-            quadrants = settings.get("quadrants", {"Q1": True, "Q2": True, "Q3": True, "Q4": True})
-            q1_flag = str(quadrants.get("Q1", True)).lower()
-            q2_flag = str(quadrants.get("Q2", True)).lower()
-            q3_flag = str(quadrants.get("Q3", True)).lower()
-            q4_flag = str(quadrants.get("Q4", True)).lower()
+            sec_flags = ["true"] * len(sec_keys)
     else:
-        quadrants = settings.get("quadrants", {"Q1": True, "Q2": True, "Q3": True, "Q4": True})
-        q1_flag = str(quadrants.get("Q1", True)).lower()
-        q2_flag = str(quadrants.get("Q2", True)).lower()
-        q3_flag = str(quadrants.get("Q3", True)).lower()
-        q4_flag = str(quadrants.get("Q4", True)).lower()
+        if is_duplicate:
+            sec_flags = ["true"] * 6
+        else:
+            quadrants = settings.get("quadrants", {"Q1": True, "Q2": True, "Q3": True, "Q4": True})
+            sec_flags = [str(quadrants.get(k, True)).lower() for k in sec_keys]
+
+    # Pad to always 6 flags (triplicate uses 4, R reads up to 6)
+    while len(sec_flags) < 6:
+        sec_flags.append("true")
 
     try:
         file_stream = BytesIO(file_bytes)
@@ -928,7 +975,9 @@ def generate_graphs():
                 str(include_timestamp).lower(),
                 q1_colour, q2_colour, q3_colour, q4_colour,
                 plot_title,
-                q1_flag, q2_flag, q3_flag, q4_flag
+                sec_flags[0], sec_flags[1], sec_flags[2], sec_flags[3],
+                assay_layout,
+                sec_flags[4], sec_flags[5],
             ],
             check=True,
             stdout=subprocess.PIPE,
@@ -1183,7 +1232,8 @@ def _run_fitting(file_id, include_lod_override=None):
         output_dir = tempfile.mkdtemp(prefix="sigmoid_")
 
         sigmoid_csv_path = os.path.join(output_dir, "sigmoidData.csv")
-        generate_sigmoid_csv(excel_path, sigmoid_csv_path)
+        assay_layout = file_info.get("assay_layout", "triplicate")
+        generate_sigmoid_csv(excel_path, sigmoid_csv_path, assay_mode=assay_layout)
 
         settings = load_settings()
         include_timestamp = settings.get("timestamp_in_filename", True)
@@ -1493,11 +1543,12 @@ def _run_comparison(excel_file_id, fitting_id):
         r_script = os.path.join(os.getcwd(), "compare_titres.R")
         cmp_settings = load_settings()
         disagreement_threshold = str(cmp_settings.get("comparison_disagreement_threshold", 1.0))
+        assay_layout = excel_info.get("assay_layout", "triplicate")
 
         _proc_start = time.time()
         logger.info("COMPARE  starting compare_titres.R \u2026")
         result = subprocess.run(
-            ["Rscript", r_script, excel_path, ic50_path, output_dir, disagreement_threshold],
+            ["Rscript", r_script, excel_path, ic50_path, output_dir, disagreement_threshold, assay_layout],
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

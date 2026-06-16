@@ -1,3 +1,4 @@
 {
-    "template_path": "excel_templates/NTA_Template.xlsx"
+    "template_path": "excel_templates/NTA_Template.xlsx",
+    "duplicate_template_path": "excel_templates/duplicate_template_955500b61a824e2cae5cdc15818cf73d.xlsx"
 }

@@ -385,6 +385,35 @@
           </div>
           {% endif %}
 
+          <hr style="margin: 0;">
+
+          <!-- Duplicate assay template -->
+          <form method="post" action="{{ url_for('save_duplicate_template') }}" enctype="multipart/form-data">
+          <div class="sgroup" style="border-bottom: none;">
+            <div class="sgroup-title">Duplicate Assay Template</div>
+            <p class="srow-desc mb-3">
+              Upload the Excel template used for <strong>duplicate</strong> assays (6 sections × 2 replicate columns). This is separate from the standard triplicate template.
+            </p>
+
+            <div class="srow" style="border-bottom: none;">
+              <div class="srow-info">
+                <div class="srow-name">Duplicate Template</div>
+                <div class="srow-desc">
+                  Active:&nbsp;<strong>{{ settings.duplicate_template_path.split('/')[-1] if settings.duplicate_template_path else 'None set' }}</strong>
+                </div>
+              </div>
+              <div class="srow-ctrl">
+                <input type="file" name="duplicate_template_file" id="duplicate_template_file"
+                       accept=".xlsx" class="form-control form-control-sm" style="min-width: 210px;">
+              </div>
+            </div>
+
+            <div class="d-flex justify-content-end" style="padding: 0.75rem 1.25rem;">
+              <button type="submit" class="btn btn-success btn-sm px-4">Save Duplicate Template</button>
+            </div>
+          </div>
+          </form>
+
         </div><!-- /scard-body -->
       </div><!-- /scard templates -->
 

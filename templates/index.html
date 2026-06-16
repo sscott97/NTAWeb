@@ -42,12 +42,17 @@
 
   <!-- ── New Analysis card ────────────────────────────── -->
   <div class="card mb-4">
-    <div class="card-header d-flex align-items-center gap-2">
+    <div class="card-header d-flex align-items-center gap-2 flex-wrap">
       <span style="font-weight: 600;">Data Input</span>
+      <div id="assayModePills" class="d-flex gap-1 ms-2" role="group" aria-label="Assay mode">
+        <button type="button" class="pt-pill pt-pill--sm pt-pill--active" data-mode="triplicate" onclick="setAssayMode('triplicate')">Triplicate</button>
+        <button type="button" class="pt-pill pt-pill--sm" data-mode="duplicate" onclick="setAssayMode('duplicate')">Duplicate</button>
+      </div>
     </div>
     <div class="card-body">
 
     <form action="{{ url_for('process') }}" method="post" enctype="multipart/form-data" id="mainForm">
+      <input type="hidden" name="assay_layout" id="assayLayoutInput" value="triplicate">
 
       <!-- ── CSV Upload ──────────────────────────────── -->
       <div class="mb-3">
@@ -91,6 +96,45 @@
         </div>
       </div>
 
+      <!-- ── Duplicate template selector — shown in duplicate mode only ── -->
+      <div id="duplicateTemplateRow" class="mb-3" style="display: none;">
+        <label class="form-label mb-1">Selected Template</label>
+        <div style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem;
+                    background: var(--bg-surface, #f8f9fa); border: 1px solid var(--border-sharp, rgba(0,0,0,0.12));
+                    border-radius: 8px;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor"
+               viewBox="0 0 16 16" style="flex-shrink:0; color: var(--text-dim, #888);">
+            <path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5L14 4.5zm-3 0A1.5 1.5 0 0 1 9.5 3V1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4.5h-2z"/>
+          </svg>
+          <span id="dupTemplateName" style="flex: 1; font-size: 0.82rem; color: var(--text-primary, #333); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+            {% if settings.duplicate_template_path %}{{ settings.duplicate_template_path.split('/')[-1] }}{% else %}<em style="color: var(--text-dim, #888);">None set — configure in Settings</em>{% endif %}
+          </span>
+          {% if settings.duplicate_template_path %}
+          <a href="{{ url_for('download_duplicate_template') }}"
+             class="btn btn-sm btn-outline-secondary" style="font-size: 0.72rem; padding: 0.18rem 0.55rem; white-space: nowrap;">
+            Open
+          </a>
+          {% endif %}
+          <button type="button" id="changeDupTemplateBtn"
+                  class="btn btn-sm btn-outline-primary" style="font-size: 0.72rem; padding: 0.18rem 0.55rem; white-space: nowrap;">
+            Change
+          </button>
+        </div>
+        <!-- Inline upload form, revealed by Change button -->
+        <div id="dupTemplateUploadWrap" style="display: none; margin-top: 0.5rem;">
+          <form method="post" action="{{ url_for('save_duplicate_template') }}"
+                enctype="multipart/form-data" id="dupTemplateForm"
+                style="display: flex; gap: 0.5rem; align-items: center;">
+            <input type="file" name="duplicate_template_file" id="dupTemplateFile"
+                   accept=".xlsx" class="form-control form-control-sm"
+                   style="font-size: 0.78rem; flex: 1;">
+            <button type="submit" class="btn btn-sm btn-success" style="white-space: nowrap; font-size: 0.78rem;">Save</button>
+            <button type="button" id="cancelDupTemplateBtn"
+                    class="btn btn-sm btn-outline-secondary" style="white-space: nowrap; font-size: 0.78rem;">Cancel</button>
+          </form>
+        </div>
+      </div>
+
       <hr style="margin: 1.25rem 0; border-color: var(--border);">
 
       <!-- ── Assay details ───────────────────────────── -->
@@ -112,7 +156,7 @@
       </div>
 
       <!-- ── Pseudotypes per plate — pill selector ───── -->
-      <div class="mb-3">
+      <div class="mb-3" id="pseudotypesPerPlateSection">
         <div class="d-flex align-items-center justify-content-between mb-2">
           <label class="form-label mb-0">Pseudotypes per Plate</label>
           <div class="d-flex align-items-center gap-2" id="customPerPlateWrap" style="display:none !important;">
@@ -217,16 +261,52 @@
   <script>
   /* ═══════════════════════════════════════════════════════════
      PLATE PREVIEW — self-contained IIFE
-     Reads quadrant config from form inputs.
+     Reads section/quadrant config from form inputs and assay mode.
      When window.csvBlocks is populated (by the file-change handler),
      actual CSV values are rendered inside each well cell.
      ═══════════════════════════════════════════════════════════ */
+
+  // Global assay mode — updated by pill buttons
+  window.assayMode = 'triplicate';
+
+  window.setAssayMode = function(mode, silent) {
+    window.assayMode = mode;
+    document.getElementById('assayLayoutInput').value = mode;
+    document.querySelectorAll('#assayModePills .pt-pill').forEach(function(btn) {
+      btn.classList.toggle('pt-pill--active', btn.dataset.mode === mode);
+    });
+    var ptSection = document.getElementById('pseudotypesPerPlateSection');
+    if (ptSection) ptSection.style.display = (mode === 'duplicate') ? 'none' : '';
+    var dupRow = document.getElementById('duplicateTemplateRow');
+    if (dupRow) dupRow.style.display = (mode === 'duplicate') ? '' : 'none';
+    if (window.renderPreview) window.renderPreview();
+    localStorage.setItem('nta-assay-mode', mode);
+    if (!silent) {
+      var label = mode === 'duplicate' ? 'Duplicate mode — 6 sections × 2 replicates' : 'Triplicate mode — 4 quadrants × 3 replicates';
+      if (typeof ntaToast === 'function') ntaToast(label, 'info', { duration: 3000 });
+    }
+  };
+
   (function () {
 
-    const Q_COLS = { Q1: [0,1,2], Q2: [3,4,5], Q3: [6,7,8], Q4: [9,10,11] };
-    const Q_LABELS = ['Q1','Q2','Q3','Q4'];
     const ROWS = 8;
     const COLS = 12;
+
+    // Returns section definitions based on current assay mode
+    function getSectionDefs() {
+      if (window.assayMode === 'duplicate') {
+        return {
+          labels: ['S1','S2','S3','S4','S5','S6'],
+          cols:   { S1:[0,1], S2:[2,3], S3:[4,5], S4:[6,7], S5:[8,9], S6:[10,11] },
+          span:   2
+        };
+      }
+      return {
+        labels: ['Q1','Q2','Q3','Q4'],
+        cols:   { Q1:[0,1,2], Q2:[3,4,5], Q3:[6,7,8], Q4:[9,10,11] },
+        span:   3
+      };
+    }
 
     const COLOUR_SETS = {
       light: {
@@ -234,6 +314,12 @@
         Q2: { bg: '#fffbe6', border: '#ffd479', label: '#b8860b' },
         Q3: { bg: '#e6f9f9', border: '#009193', label: '#006b6d' },
         Q4: { bg: '#f5eeff', border: '#d783ff', label: '#7b2d8b' },
+        S1: { bg: '#fff0ef', border: '#ff7e79', label: '#c0392b' },
+        S2: { bg: '#fffbe6', border: '#ffd479', label: '#b8860b' },
+        S3: { bg: '#e6f9f9', border: '#009193', label: '#006b6d' },
+        S4: { bg: '#f5eeff', border: '#d783ff', label: '#7b2d8b' },
+        S5: { bg: '#eef7ee', border: '#6aa84f', label: '#3d6b28' },
+        S6: { bg: '#fae8f3', border: '#c27ba0', label: '#8b3a62' },
         empty: { bg: '#f0f0f0', border: '#cccccc', label: '#999999' }
       },
       dark: {
@@ -241,6 +327,12 @@
         Q2: { bg: 'rgba(210,170,40,0.12)', border: '#a88828', label: '#d4aa50' },
         Q3: { bg: 'rgba(0,155,158,0.13)',  border: '#009a9d', label: '#3dbfc2' },
         Q4: { bg: 'rgba(170,90,240,0.13)', border: '#9a60d0', label: '#c090e8' },
+        S1: { bg: 'rgba(220,80,70,0.14)',  border: '#c06060', label: '#f08888' },
+        S2: { bg: 'rgba(210,170,40,0.12)', border: '#a88828', label: '#d4aa50' },
+        S3: { bg: 'rgba(0,155,158,0.13)',  border: '#009a9d', label: '#3dbfc2' },
+        S4: { bg: 'rgba(170,90,240,0.13)', border: '#9a60d0', label: '#c090e8' },
+        S5: { bg: 'rgba(106,168,79,0.13)', border: '#5a8a3c', label: '#8dc86e' },
+        S6: { bg: 'rgba(194,123,160,0.13)',border: '#a05a80', label: '#d898c0' },
         empty: { bg: 'rgba(255,255,255,0.04)', border: 'rgba(255,255,255,0.12)', label: 'rgba(255,255,255,0.28)' }
       }
     };
@@ -283,10 +375,14 @@
           var presets = s.presets || {};
           var active  = s.selected_preset || 'default';
           var cols    = presets[active] || {};
-          ['Q1','Q2','Q3','Q4'].forEach(function(k) {
-            if (!cols[k]) return;
-            COLOUR_SETS.light[k] = _deriveLight(cols[k]);
-            COLOUR_SETS.dark[k]  = _deriveDark(cols[k]);
+          // Map Q-keys to both Q and S variants (S1-S4 share Q1-Q4 colours)
+          var keyMap = {Q1:['Q1','S1'], Q2:['Q2','S2'], Q3:['Q3','S3'], Q4:['Q4','S4']};
+          Object.keys(keyMap).forEach(function(qk) {
+            if (!cols[qk]) return;
+            keyMap[qk].forEach(function(k) {
+              COLOUR_SETS.light[k] = _deriveLight(cols[qk]);
+              COLOUR_SETS.dark[k]  = _deriveDark(cols[qk]);
+            });
           });
           renderPreview();
         })
@@ -342,31 +438,45 @@
       return { num, pts, sids };
     }
 
-    function assignQuadrants(num, pts, sids) {
+    function assignSections(secDefs, num, pts, sids) {
+      const { labels } = secDefs;
       const get = (arr, i, fallback='') => arr[i] !== undefined ? arr[i] : fallback;
-      const quadrants = Q_LABELS.map(() => ({ pseudotype: '', sampleId: '', active: false }));
+
+      if (window.assayMode === 'duplicate') {
+        // 1 PT / up to 6 sample IDs
+        const pt = get(pts, 0, 'Unlabelled');
+        return labels.map((lbl, i) => ({
+          pseudotype: pt,
+          sampleId: get(sids, i, '—'),
+          active: true,
+          label: lbl
+        }));
+      }
+
+      // Triplicate — original logic
+      const sections = labels.map(() => ({ pseudotype: '', sampleId: '', active: false }));
       if (num === 1) {
         const pt = get(pts, 0, 'Unlabelled');
-        [0,1,2,3].forEach(i => { quadrants[i].pseudotype = pt; quadrants[i].sampleId = get(sids, i, '—'); quadrants[i].active = true; });
+        [0,1,2,3].forEach(i => { sections[i].pseudotype = pt; sections[i].sampleId = get(sids, i, '—'); sections[i].active = true; });
       } else if (num === 2) {
-        quadrants[0].pseudotype = get(pts, 0, 'Unlabelled'); quadrants[1].pseudotype = get(pts, 0, 'Unlabelled');
-        quadrants[2].pseudotype = get(pts, 1, 'Unlabelled'); quadrants[3].pseudotype = get(pts, 1, 'Unlabelled');
+        sections[0].pseudotype = get(pts, 0, 'Unlabelled'); sections[1].pseudotype = get(pts, 0, 'Unlabelled');
+        sections[2].pseudotype = get(pts, 1, 'Unlabelled'); sections[3].pseudotype = get(pts, 1, 'Unlabelled');
         const s1 = get(sids, 0, '—'), s2 = get(sids, 1, '—');
-        quadrants[0].sampleId = s1; quadrants[2].sampleId = s1; quadrants[1].sampleId = s2; quadrants[3].sampleId = s2;
-        [0,1,2,3].forEach(i => quadrants[i].active = true);
+        sections[0].sampleId = s1; sections[2].sampleId = s1; sections[1].sampleId = s2; sections[3].sampleId = s2;
+        [0,1,2,3].forEach(i => sections[i].active = true);
       } else if (num === '2alt') {
-        quadrants[0].pseudotype = get(pts, 0, 'Unlabelled'); quadrants[1].pseudotype = get(pts, 1, 'Unlabelled');
-        quadrants[2].pseudotype = get(pts, 0, 'Unlabelled'); quadrants[3].pseudotype = get(pts, 1, 'Unlabelled');
+        sections[0].pseudotype = get(pts, 0, 'Unlabelled'); sections[1].pseudotype = get(pts, 1, 'Unlabelled');
+        sections[2].pseudotype = get(pts, 0, 'Unlabelled'); sections[3].pseudotype = get(pts, 1, 'Unlabelled');
         const s1 = get(sids, 0, '—'), s2 = get(sids, 1, '—');
-        quadrants[0].sampleId = s1; quadrants[1].sampleId = s1; quadrants[2].sampleId = s2; quadrants[3].sampleId = s2;
-        [0,1,2,3].forEach(i => quadrants[i].active = true);
+        sections[0].sampleId = s1; sections[1].sampleId = s1; sections[2].sampleId = s2; sections[3].sampleId = s2;
+        [0,1,2,3].forEach(i => sections[i].active = true);
       } else if (num === 3) {
-        [0,1,2].forEach(i => { quadrants[i].pseudotype = get(pts, i, 'Unlabelled'); quadrants[i].sampleId = get(sids, 0, '—'); quadrants[i].active = true; });
-        quadrants[3].active = false;
+        [0,1,2].forEach(i => { sections[i].pseudotype = get(pts, i, 'Unlabelled'); sections[i].sampleId = get(sids, 0, '—'); sections[i].active = true; });
+        sections[3].active = false;
       } else if (num === 4) {
-        [0,1,2,3].forEach(i => { quadrants[i].pseudotype = get(pts, i, 'Unlabelled'); quadrants[i].sampleId = get(sids, 0, '—'); quadrants[i].active = true; });
+        [0,1,2,3].forEach(i => { sections[i].pseudotype = get(pts, i, 'Unlabelled'); sections[i].sampleId = get(sids, 0, '—'); sections[i].active = true; });
       }
-      return quadrants;
+      return sections;
     }
 
     /** Format a raw CSV value for compact display inside a well cell */
@@ -392,17 +502,23 @@
     function renderPreview() {
       const COLOURS = getColours();
       const { num, pts, sids } = getInputs();
+      const secDefs = getSectionDefs();
+      const { labels: S_LABELS, cols: S_COLS, span } = secDefs;
 
-      // Offset sample IDs per plate:
+      // Offset sample IDs per plate in triplicate mode:
       // num=1 → 4 samples/plate; num=2 → 2 samples/plate; num=3,4 → 1 sample/plate
-      const samplesPerPlate = (num === 2 || num === '2alt') ? 2 : (num === 1 ? 4 : 1);
+      // In duplicate mode: always 6 sections / 6 samples per plate
+      const samplesPerPlate = (window.assayMode === 'duplicate') ? 6
+        : (num === 2 || num === '2alt') ? 2 : (num === 1 ? 4 : 1);
       const sidsOffset = currentPlateIndex * samplesPerPlate;
       const plateSids = sids.slice(sidsOffset, sidsOffset + samplesPerPlate);
 
-      const quadrants = assignQuadrants(num, pts, plateSids);
+      const sections = assignSections(secDefs, num, pts, plateSids);
       const container = document.getElementById('platePreview');
-      const colQuadrant = Array(COLS).fill(null);
-      Q_LABELS.forEach((q, qi) => { Q_COLS[q].forEach(c => { colQuadrant[c] = qi; }); });
+
+      // Build col → section index map
+      const colSection = Array(COLS).fill(null);
+      S_LABELS.forEach((s, si) => { S_COLS[s].forEach(c => { colSection[c] = si; }); });
 
       // Do we have CSV data?
       const nBlocks = (window.csvBlocks && window.csvBlocks.length > 0) ? window.csvBlocks.length : 0;
@@ -449,19 +565,19 @@
       // Column numbers header
       html += '<thead><tr><th style="width:50px; min-width:50px;"></th>';
       for (let c = 0; c < COLS; c++) {
-        const qi = colQuadrant[c];
-        const col = COLOURS[Q_LABELS[qi]];
+        const si = colSection[c];
+        const col = COLOURS[S_LABELS[si]];
         html += `<th style="text-align:center; padding: 2px 0; color:${col.label}; font-weight:700;">${c+1}</th>`;
       }
       html += '</tr></thead><tbody>';
 
-      // Quadrant label row (Q1, Q2, Q3, Q4)
+      // Section label row
       html += '<tr><td></td>';
       for (let c = 0; c < COLS; c++) {
-        const qi = colQuadrant[c]; const q = quadrants[qi]; const col = q.active ? COLOURS[Q_LABELS[qi]] : COLOURS.empty;
-        if (c % 3 === 0) {
-          const label = q.active ? Q_LABELS[qi] : '—';
-          html += `<td colspan="3" style="text-align: center; padding: 3px 2px 2px; font-size: 0.7rem; font-weight: 700; color: ${col.label}; border-left: 2px solid ${col.border}; border-right: 2px solid ${col.border}; border-top: 2px solid ${col.border}; background: ${col.bg}; letter-spacing: 0.5px;">${label}</td>`;
+        const si = colSection[c]; const sec = sections[si]; const col = sec.active ? COLOURS[S_LABELS[si]] : COLOURS.empty;
+        if (c % span === 0) {
+          const label = sec.active ? S_LABELS[si] : '—';
+          html += `<td colspan="${span}" style="text-align: center; padding: 3px 2px 2px; font-size: 0.7rem; font-weight: 700; color: ${col.label}; border-left: 2px solid ${col.border}; border-right: 2px solid ${col.border}; border-top: 2px solid ${col.border}; background: ${col.bg}; letter-spacing: 0.5px;">${label}</td>`;
         }
       }
       html += '</tr>';
@@ -469,11 +585,11 @@
       // Pseudotype row
       html += '<tr><td style="font-size:0.65rem; color: var(--text-mid, #aaa); padding-right:3px; vertical-align:middle;">PT</td>';
       for (let c = 0; c < COLS; c++) {
-        const qi = colQuadrant[c]; const q = quadrants[qi]; const col = q.active ? COLOURS[Q_LABELS[qi]] : COLOURS.empty;
-        if (c % 3 === 0) {
-          const text = q.active ? (q.pseudotype || '—') : '—';
+        const si = colSection[c]; const sec = sections[si]; const col = sec.active ? COLOURS[S_LABELS[si]] : COLOURS.empty;
+        if (c % span === 0) {
+          const text = sec.active ? (sec.pseudotype || '—') : '—';
           const truncated = text.length > 14 ? text.slice(0, 13) + '…' : text;
-          html += `<td colspan="3" style="text-align: center; padding: 2px 3px; background: ${col.bg}; border-left: 2px solid ${col.border}; border-right: 2px solid ${col.border}; color: ${col.label}; font-weight: 600; white-space: nowrap; overflow: hidden;" title="${text}">${truncated}</td>`;
+          html += `<td colspan="${span}" style="text-align: center; padding: 2px 3px; background: ${col.bg}; border-left: 2px solid ${col.border}; border-right: 2px solid ${col.border}; color: ${col.label}; font-weight: 600; white-space: nowrap; overflow: hidden;" title="${text}">${truncated}</td>`;
         }
       }
       html += '</tr>';
@@ -481,11 +597,11 @@
       // Sample ID row
       html += '<tr><td style="font-size:0.65rem; color: var(--text-mid, #aaa); padding-right:3px; vertical-align:middle;">ID</td>';
       for (let c = 0; c < COLS; c++) {
-        const qi = colQuadrant[c]; const q = quadrants[qi]; const col = q.active ? COLOURS[Q_LABELS[qi]] : COLOURS.empty;
-        if (c % 3 === 0) {
-          const text = q.active ? (q.sampleId || '—') : '—';
+        const si = colSection[c]; const sec = sections[si]; const col = sec.active ? COLOURS[S_LABELS[si]] : COLOURS.empty;
+        if (c % span === 0) {
+          const text = sec.active ? (sec.sampleId || '—') : '—';
           const truncated = text.length > 14 ? text.slice(0, 13) + '…' : text;
-          html += `<td colspan="3" style="text-align: center; padding: 2px 3px 3px; background: ${col.bg}; border-left: 2px solid ${col.border}; border-right: 2px solid ${col.border}; border-bottom: 1px dashed ${col.border}; color: ${col.label}; font-weight: 500; white-space: nowrap; overflow: hidden;" title="${text}">${truncated}</td>`;
+          html += `<td colspan="${span}" style="text-align: center; padding: 2px 3px 3px; background: ${col.bg}; border-left: 2px solid ${col.border}; border-right: 2px solid ${col.border}; border-bottom: 1px dashed ${col.border}; color: ${col.label}; font-weight: 500; white-space: nowrap; overflow: hidden;" title="${text}">${truncated}</td>`;
         }
       }
       html += '</tr>';
@@ -497,11 +613,11 @@
         html += `<tr><td style="text-align:right; padding-right:6px; color: var(--text-mid, #888); font-weight:600; font-size: 0.7rem; white-space: nowrap;">${dilutionLabel}</td>`;
 
         for (let c = 0; c < COLS; c++) {
-          const qi = colQuadrant[c];
-          const q = quadrants[qi];
-          const col = q.active ? COLOURS[Q_LABELS[qi]] : COLOURS.empty;
-          const isFirstCol = c % 3 === 0;
-          const isLastCol  = c % 3 === 2;
+          const si = colSection[c];
+          const sec = sections[si];
+          const col = sec.active ? COLOURS[S_LABELS[si]] : COLOURS.empty;
+          const isFirstCol = c % span === 0;
+          const isLastCol  = c % span === (span - 1);
           const borderL = (isFirstCol ? '2px' : '1px') + ' solid ' + col.border;
           const borderR = (isLastCol  ? '2px' : '1px') + ' solid ' + col.border;
           const borderB = (isLast     ? '2px' : '1px') + ' solid ' + col.border;
@@ -511,13 +627,13 @@
           const displayVal = fmtWell(rawVal);
           const hasVal     = displayVal !== '';
 
-          if (hasData && q.active) {
+          if (hasData && sec.active) {
             // ── Data-filled well: show the actual luminescence value ──
             const cellBg    = hasVal ? col.bg : 'rgba(160,53,53,0.05)';
             const textColor = hasVal ? col.label : 'var(--text-faint, #bbb)';
             html += `<td style="text-align:center; vertical-align:middle; font-size:0.55rem; font-weight:500; color:${textColor}; background:${cellBg}; border:1px solid ${col.border}; border-left:${borderL}; border-right:${borderR}; border-bottom:${borderB}; border-radius:4px; padding:2px 1px; overflow:hidden; white-space:nowrap;" title="${rawVal}">${hasVal ? displayVal : '—'}</td>`;
           } else {
-            // ── Empty circle well (no CSV or inactive quadrant) ──
+            // ── Empty circle well (no CSV or inactive section) ──
             html += `<td style="width:100%; aspect-ratio:1; background:${col.bg}; border:1px solid ${col.border}; border-left:${borderL}; border-right:${borderR}; border-bottom:${borderB}; border-radius:50%; padding:0;"></td>`;
           }
         }
@@ -527,10 +643,10 @@
 
       // Legend
       html += '<div style="display:flex; gap:1rem; flex-wrap:wrap; margin-top:1rem; font-size:0.8rem;">';
-      Q_LABELS.forEach((q, i) => {
-        const qd = quadrants[i]; if (!qd.active) return;
-        const col = COLOURS[q];
-        html += `<div style="display:flex; align-items:center; gap:0.5rem;"><div style="width:14px; height:14px; border-radius:50%; background:${col.bg}; border:2px solid ${col.border};"></div><span style="color: var(--text-primary, #333); font-weight:600;">${q}:</span><span style="color: var(--text-mid, #555);">${qd.pseudotype || '—'} / ${qd.sampleId || '—'}</span></div>`;
+      S_LABELS.forEach((s, i) => {
+        const sd = sections[i]; if (!sd.active) return;
+        const col = COLOURS[s];
+        html += `<div style="display:flex; align-items:center; gap:0.5rem;"><div style="width:14px; height:14px; border-radius:50%; background:${col.bg}; border:2px solid ${col.border};"></div><span style="color: var(--text-primary, #333); font-weight:600;">${s}:</span><span style="color: var(--text-mid, #555);">${sd.pseudotype || '—'} / ${sd.sampleId || '—'}</span></div>`;
       });
       html += '</div>';
 
@@ -558,7 +674,7 @@
   <!-- CURRENT CONFIGURATION CARD -->
   <div class="card" style="overflow: hidden;">
     <div class="card-header d-flex align-items-center justify-content-between" style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border, #dee2e6);">
-      <span style="font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-dim, #888);">Current Configuration</span>
+      <span style="font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-dim, #888);">Current Configuration <span style="font-size: 0.7rem; font-weight: 700; background: #3b82f6; color: #fff; border-radius: 3px; padding: 1px 5px; letter-spacing: 0.04em; vertical-align: middle;">WIP</span></span>
       <a href="{{ url_for('settings') }}" class="btn btn-sm btn-outline-success" style="font-size: 0.72rem; padding: 0.15rem 0.55rem;">Edit Settings</a>
     </div>
 
@@ -1120,6 +1236,12 @@ document.addEventListener('DOMContentLoaded', function() {
     } catch(e) {}
   }
 
+  // Restore assay mode selection (triplicate/duplicate)
+  const savedAssayMode = localStorage.getItem('nta-assay-mode');
+  if (savedAssayMode && (savedAssayMode === 'duplicate' || savedAssayMode === 'triplicate')) {
+    window.setAssayMode(savedAssayMode, true);
+  }
+
   // ── Restore previously loaded CSV (survives navigation) ──
   const savedCSV  = sessionStorage.getItem('savedCSV');
   const savedName = sessionStorage.getItem('savedCSVName');
@@ -1154,6 +1276,23 @@ document.addEventListener('DOMContentLoaded', function() {
   // num_pseudotypes is now a hidden input updated via setPseudotypes() — no change listener needed
   pseudotypeInput.addEventListener('input', saveFormData);
   sampleIdInput.addEventListener('input', saveFormData);
+
+  // ── Duplicate template Change / Cancel buttons ─────────
+  const changeDupBtn   = document.getElementById('changeDupTemplateBtn');
+  const cancelDupBtn   = document.getElementById('cancelDupTemplateBtn');
+  const dupUploadWrap  = document.getElementById('dupTemplateUploadWrap');
+  if (changeDupBtn && dupUploadWrap) {
+    changeDupBtn.addEventListener('click', function() {
+      dupUploadWrap.style.display = '';
+      changeDupBtn.style.display = 'none';
+    });
+  }
+  if (cancelDupBtn && dupUploadWrap) {
+    cancelDupBtn.addEventListener('click', function() {
+      dupUploadWrap.style.display = 'none';
+      if (changeDupBtn) changeDupBtn.style.display = '';
+    });
+  }
 
   // ═══════════════════════════════════════════════════════
   // FORM VALIDATION (toasts & confirm dialogs)

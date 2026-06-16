@@ -58,11 +58,8 @@
           <div id="customPresetList" class="opts-dropdown"></div>
         </div>
         <div class="opts-sep"></div>
-        <span class="opts-lbl">Quadrants</span>
-        <div id="pill-Q1" class="opt-pill" onclick="toggleGraphQ('Q1')">Q1</div>
-        <div id="pill-Q2" class="opt-pill" onclick="toggleGraphQ('Q2')">Q2</div>
-        <div id="pill-Q3" class="opt-pill" onclick="toggleGraphQ('Q3')">Q3</div>
-        <div id="pill-Q4" class="opt-pill" onclick="toggleGraphQ('Q4')">Q4</div>
+        <span class="opts-lbl">Sections</span>
+        <div id="graphSectionPills"></div>
       </div>
       <div id="graphDisplayArea" class="graph-area">
         <div style="padding:2rem;">
@@ -100,11 +97,8 @@
         <div id="bp-pill-50" class="opt-pill on" onclick="switchBoxplotThreshold(50)">NT50</div>
         <div id="bp-pill-90" class="opt-pill" onclick="switchBoxplotThreshold(90)">NT90</div>
         <div class="opts-sep"></div>
-        <span class="opts-lbl">Quadrants</span>
-        <div id="bpill-Q1" class="opt-pill" onclick="toggleBoxplotQ('Q1')">Q1</div>
-        <div id="bpill-Q2" class="opt-pill" onclick="toggleBoxplotQ('Q2')">Q2</div>
-        <div id="bpill-Q3" class="opt-pill" onclick="toggleBoxplotQ('Q3')">Q3</div>
-        <div id="bpill-Q4" class="opt-pill" onclick="toggleBoxplotQ('Q4')">Q4</div>
+        <span class="opts-lbl">Sections</span>
+        <div id="boxplotSectionPills"></div>
       </div>
       <div id="boxplotArea" class="graph-area" style="display:flex;">
         <div style="padding:2rem;">
@@ -353,34 +347,62 @@ function toggleCard(id) {
 /* ═══════════════════════════════════════════════════════
    SHARED STATE
    ═══════════════════════════════════════════════════════ */
-var graphQState      = { Q1: true, Q2: true, Q3: true, Q4: true };
-var boxplotQState    = { Q1: true, Q2: true, Q3: true, Q4: true };
+var ASSAY_MODE = '{{ assay_layout }}';
+var SECTION_KEYS = (ASSAY_MODE === 'duplicate')
+  ? ['S1','S2','S3','S4','S5','S6']
+  : ['Q1','Q2','Q3','Q4'];
+
+var graphQState   = {};
+var boxplotQState = {};
+SECTION_KEYS.forEach(function(k) { graphQState[k] = true; boxplotQState[k] = true; });
+
 var currentThreshold = 50;
-var boxplotBoundary  = false;   /* include boundary (≤A5 / ≥A11) values */
+var boxplotBoundary  = false;
 var currentPresetColours = { Q1:'#ff7e79', Q2:'#ffd479', Q3:'#009193', Q4:'#d783ff' };
 var boxplotCanvas = null;
 
-/* ── Q pill rendering (each bar independent) ── */
-function renderGraphQPills() {
-  ['Q1','Q2','Q3','Q4'].forEach(function(q) {
-    var p = document.getElementById('pill-' + q);
-    if (p) p.classList.toggle('on', !!graphQState[q]);
-  });
-}
-function renderBoxplotQPills() {
-  ['Q1','Q2','Q3','Q4'].forEach(function(q) {
-    var p = document.getElementById('bpill-' + q);
-    if (p) p.classList.toggle('on', !!boxplotQState[q]);
+/* ── Build section pills dynamically ── */
+function buildSectionPills() {
+  ['graphSectionPills','boxplotSectionPills'].forEach(function(containerId) {
+    var wrap = document.getElementById(containerId);
+    if (!wrap) return;
+    wrap.style.cssText = 'display:inline-flex;gap:0.25rem;';
+    wrap.innerHTML = '';
+    var isGraph = containerId === 'graphSectionPills';
+    SECTION_KEYS.forEach(function(k, i) {
+      var pill = document.createElement('div');
+      pill.id = (isGraph ? 'pill-' : 'bpill-') + k;
+      pill.className = 'opt-pill on';
+      pill.textContent = String(i + 1);
+      pill.title = k;
+      pill.onclick = isGraph
+        ? function(key){ return function(){ toggleGraphQ(key); }; }(k)
+        : function(key){ return function(){ toggleBoxplotQ(key); }; }(k);
+      wrap.appendChild(pill);
+    });
   });
 }
 
-function toggleGraphQ(q) {
-  graphQState[q] = !graphQState[q];
+function renderGraphQPills() {
+  SECTION_KEYS.forEach(function(k) {
+    var p = document.getElementById('pill-' + k);
+    if (p) p.classList.toggle('on', !!graphQState[k]);
+  });
+}
+function renderBoxplotQPills() {
+  SECTION_KEYS.forEach(function(k) {
+    var p = document.getElementById('bpill-' + k);
+    if (p) p.classList.toggle('on', !!boxplotQState[k]);
+  });
+}
+
+function toggleGraphQ(k) {
+  graphQState[k] = !graphQState[k];
   renderGraphQPills();
   generateGraph();
 }
-function toggleBoxplotQ(q) {
-  boxplotQState[q] = !boxplotQState[q];
+function toggleBoxplotQ(k) {
+  boxplotQState[k] = !boxplotQState[k];
   renderBoxplotQPills();
   loadBoxplotData(currentThreshold);
 }
@@ -389,15 +411,20 @@ function toggleBoxplotQ(q) {
    SETTINGS LOAD → auto-load both graphs
    ═══════════════════════════════════════════════════════ */
 document.addEventListener('DOMContentLoaded', function() {
+  buildSectionPills();
+
   fetch('/get_settings')
     .then(function(r) { return r.json(); })
     .then(function(data) {
-      var q = data.quadrants || {};
-      ['Q1','Q2','Q3','Q4'].forEach(function(k) {
-        var v = q[k] !== undefined ? q[k] : true;
-        graphQState[k] = v;
-        boxplotQState[k] = v;
-      });
+      // Apply saved visibility only for triplicate Q1-Q4; duplicate always starts all-on
+      if (ASSAY_MODE !== 'duplicate') {
+        var q = data.quadrants || {};
+        SECTION_KEYS.forEach(function(k) {
+          var v = q[k] !== undefined ? q[k] : true;
+          graphQState[k] = v;
+          boxplotQState[k] = v;
+        });
+      }
       renderGraphQPills();
       renderBoxplotQPills();
 
@@ -570,8 +597,9 @@ function loadBoxplotData(threshold) {
   document.getElementById('downloadBoxplotBtn').style.display = 'none';
   document.getElementById('downloadBoxplotCsvBtn').style.display = 'none';
 
-  var qp = '&q1='+boxplotQState.Q1+'&q2='+boxplotQState.Q2+'&q3='+boxplotQState.Q3+'&q4='+boxplotQState.Q4
-         + '&boundary='+boxplotBoundary;
+  var qp = SECTION_KEYS.map(function(k) {
+    return '&' + k.toLowerCase() + '=' + boxplotQState[k];
+  }).join('') + '&boundary=' + boxplotBoundary;
   fetch("{{ url_for('boxplot_data', file_id=excel_file_id) }}?threshold="+threshold+qp)
     .then(function(r) { return r.json(); })
     .then(function(resp) {

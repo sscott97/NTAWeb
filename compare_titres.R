@@ -14,13 +14,14 @@ suppressPackageStartupMessages({
 args <- commandArgs(trailingOnly = TRUE)
 
 if (length(args) < 3) {
-  stop("Usage: Rscript compare_titres.R <excel_file> <ic50_csv> <output_dir> [disagreement_threshold]")
+  stop("Usage: Rscript compare_titres.R <excel_file> <ic50_csv> <output_dir> [disagreement_threshold] [assay_mode]")
 }
 
 excel_file <- args[1]
 ic50_csv   <- args[2]
 output_dir <- args[3]
 disagreement_threshold <- if (length(args) >= 4 && args[4] != "") as.numeric(args[4]) else 1.0
+assay_mode <- if (length(args) >= 5 && args[5] != "") tolower(args[5]) else "triplicate"
 
 # Create output directory if needed
 if (!dir.exists(output_dir)) {
@@ -42,13 +43,24 @@ if (length(plate_sheets) == 0) {
   stop("No Plate sheets found in Excel file.")
 }
 
-# Quadrant definitions: pseudotype cell, sample cell, data columns (1-indexed from A=1)
-quad_defs <- list(
-  list(pt_cell = "B3", sid_cell = "B4", data_cols = 2:4),   # B, C, D
-  list(pt_cell = "E3", sid_cell = "E4", data_cols = 5:7),   # E, F, G
-  list(pt_cell = "H3", sid_cell = "H4", data_cols = 8:10),  # H, I, J
-  list(pt_cell = "K3", sid_cell = "K4", data_cols = 11:13)   # K, L, M
-)
+# Section definitions: pseudotype cell, sample cell, data columns (1-indexed from A=1)
+if (assay_mode == "duplicate") {
+  quad_defs <- list(
+    list(pt_cell = "B3", sid_cell = "B4", data_cols = 2:3,   name = "S1"),  # B, C
+    list(pt_cell = "D3", sid_cell = "D4", data_cols = 4:5,   name = "S2"),  # D, E
+    list(pt_cell = "F3", sid_cell = "F4", data_cols = 6:7,   name = "S3"),  # F, G
+    list(pt_cell = "H3", sid_cell = "H4", data_cols = 8:9,   name = "S4"),  # H, I
+    list(pt_cell = "J3", sid_cell = "J4", data_cols = 10:11, name = "S5"),  # J, K
+    list(pt_cell = "L3", sid_cell = "L4", data_cols = 12:13, name = "S6")   # L, M
+  )
+} else {
+  quad_defs <- list(
+    list(pt_cell = "B3", sid_cell = "B4", data_cols = 2:4,   name = "Q1"),  # B, C, D
+    list(pt_cell = "E3", sid_cell = "E4", data_cols = 5:7,   name = "Q2"),  # E, F, G
+    list(pt_cell = "H3", sid_cell = "H4", data_cols = 8:10,  name = "Q3"),  # H, I, J
+    list(pt_cell = "K3", sid_cell = "K4", data_cols = 11:13, name = "Q4")   # K, L, M
+  )
+}
 
 # Helper: read a single cell value from a sheet
 read_cell <- function(sheet_name, cell_ref) {
@@ -84,7 +96,7 @@ for (sheet_name in plate_sheets) {
 
   for (qi in seq_along(quad_defs)) {
     quad      <- quad_defs[[qi]]
-    quad_name <- paste0("Q", qi)
+    quad_name <- quad$name
 
     pt_val  <- read_cell(sheet_name, quad$pt_cell)
     sid_val <- read_cell(sheet_name, quad$sid_cell)

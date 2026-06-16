@@ -57,8 +57,7 @@
     "outlier_threshold_log2": 1.0,
     "sigmoid_r2_threshold": 0.5,
     "comparison_disagreement_threshold": 1.0,
-    "custom_templates": {
-        "test2": "excel_templates/test2.xlsx"
-    },
-    "lod_censor_include": false
+    "custom_templates": {},
+    "lod_censor_include": false,
+    "default_assay_layout": "triplicate"
 }

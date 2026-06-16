@@ -26,6 +26,9 @@ q1_flag <- tolower(args[9]) == "true"
 q2_flag <- tolower(args[10]) == "true"
 q3_flag <- tolower(args[11]) == "true"
 q4_flag <- tolower(args[12]) == "true"
+assay_mode <- if (!is.na(args[13]) && args[13] != "") tolower(args[13]) else "triplicate"
+s5_flag <- if (length(args) >= 14 && !is.na(args[14]) && args[14] != "") tolower(args[14]) == "true" else TRUE
+s6_flag <- if (length(args) >= 15 && !is.na(args[15]) && args[15] != "") tolower(args[15]) == "true" else TRUE
 
 if (is.na(plot_title) || plot_title == "") {
   plot_title <- tools::file_path_sans_ext(basename(output_plot))
@@ -40,6 +43,25 @@ plate_numbers <- as.numeric(gsub("^Plate\\s*", "", plate_sheets))
 if (any(is.na(plate_numbers))) stop("Error: Failed to extract plate numbers correctly.")
 plate_sheets <- plate_sheets[order(plate_numbers)]
 if (length(plate_sheets) == 0) stop("Error: No 'Plate' sheets found.")
+
+# Section definitions for each mode
+if (assay_mode == "duplicate") {
+  section_names <- c("S1", "S2", "S3", "S4", "S5", "S6")
+  pt_cells      <- c("B3", "D3", "F3", "H3", "J3", "L3")
+  sid_cells     <- c("B4", "D4", "F4", "H4", "J4", "L4")
+  col_ranges    <- list(1:2, 3:4, 5:6, 7:8, 9:10, 11:12)
+  # 6 colours: reuse the 4 provided + 2 defaults for S5/S6
+  section_colours <- c(q1_colour, q2_colour, q3_colour, q4_colour, "#6aa84f", "#c27ba0")
+  names(section_colours) <- section_names
+  section_flags <- c(S1 = q1_flag, S2 = q2_flag, S3 = q3_flag, S4 = q4_flag, S5 = s5_flag, S6 = s6_flag)
+} else {
+  section_names <- c("Q1", "Q2", "Q3", "Q4")
+  pt_cells      <- c("B3", "E3", "H3", "K3")
+  sid_cells     <- c("B4", "E4", "H4", "K4")
+  col_ranges    <- list(1:3, 4:6, 7:9, 10:12)
+  section_colours <- c(Q1 = q1_colour, Q2 = q2_colour, Q3 = q3_colour, Q4 = q4_colour)
+  section_flags <- c(Q1 = q1_flag, Q2 = q2_flag, Q3 = q3_flag, Q4 = q4_flag)
+}
 
 ####### FUNCTION TO PROCESS A SINGLE PLATE #######
 process_plate <- function(sheet_name) {
@@ -66,49 +88,51 @@ process_plate <- function(sheet_name) {
 
   data[] <- lapply(data, as.numeric)
 
-  sample_ids <- c(
-    Q1 = safe_read_cell("B3"),
-    Q2 = safe_read_cell("E3"),
-    Q3 = safe_read_cell("H3"),
-    Q4 = safe_read_cell("K3")
+  sample_ids <- setNames(
+    sapply(pt_cells, function(cell) safe_read_cell(cell)),
+    section_names
   )
 
-  pseudotypes <- c(
-    Q1 = safe_read_cell("B4"),
-    Q2 = safe_read_cell("E4"),
-    Q3 = safe_read_cell("H4"),
-    Q4 = safe_read_cell("K4")
+  pseudotypes <- setNames(
+    sapply(sid_cells, function(cell) safe_read_cell(cell)),
+    section_names
   )
 
-  full_labels <- sapply(names(sample_ids), function(q) {
-    sid <- trimws(as.character(sample_ids[q]))
-    psd <- trimws(as.character(pseudotypes[q]))
-    if (is.na(sid) || sid == "" || is.na(psd) || psd == "") {
-      return(q)
-    } else {
-      return(paste(sid, psd, sep = " + ")) #####Seperate sample ID and pseudotype#####
-    }
-  })
+  if (assay_mode == "duplicate") {
+    # Labels are sample IDs only; pseudotype name is shared and shown in caption
+    full_labels <- sapply(section_names, function(s) {
+      sid <- trimws(as.character(pseudotypes[s]))  # sid_cells hold the sample IDs
+      if (is.na(sid) || sid == "" || sid == "NA") return(s)
+      return(sid)
+    })
+  } else {
+    full_labels <- sapply(section_names, function(s) {
+      sid <- trimws(as.character(sample_ids[s]))
+      psd <- trimws(as.character(pseudotypes[s]))
+      if (is.na(sid) || sid == "" || is.na(psd) || psd == "") {
+        return(s)
+      } else {
+        return(paste(sid, psd, sep = " + "))
+      }
+    })
+  }
 
   print(full_labels)
 
-
-  Titration <- list(
-    Q1 = data[, 1:3],
-    Q2 = data[, 4:6],
-    Q3 = data[, 7:9],
-    Q4 = data[, 10:12]
+  Titration <- setNames(
+    lapply(col_ranges, function(cols) data[, cols, drop = FALSE]),
+    section_names
   )
 
-  plot_data <- bind_rows(lapply(names(Titration), function(q) {
+  plot_data <- bind_rows(lapply(section_names, function(s) {
     data.frame(
-      Dilution = dilutions,
-      Mean = rowMeans(Titration[[q]], na.rm = TRUE),
-      Min = apply(Titration[[q]], 1, min, na.rm = TRUE),
-      Max = apply(Titration[[q]], 1, max, na.rm = TRUE),
-      Titration = q,
-      FullLabel = full_labels[q],
-      Plate = sheet_name
+      Dilution  = dilutions,
+      Mean      = rowMeans(Titration[[s]], na.rm = TRUE),
+      Min       = apply(Titration[[s]], 1, min, na.rm = TRUE),
+      Max       = apply(Titration[[s]], 1, max, na.rm = TRUE),
+      Titration = s,
+      FullLabel = full_labels[s],
+      Plate     = sheet_name
     )
   }))
 
@@ -120,15 +144,38 @@ all_data <- bind_rows(lapply(plate_sheets, process_plate))
 all_data$Plate <- factor(all_data$Plate, levels = plate_sheets, ordered = TRUE)
 all_data$Dilution <- factor(all_data$Dilution, levels = unique(all_data$Dilution))
 
-quadrant_flags <- c(Q1 = q1_flag, Q2 = q2_flag, Q3 = q3_flag, Q4 = q4_flag)
-active_quadrants <- names(which(quadrant_flags))
-if (length(active_quadrants) == 0) stop("Error: No quadrants selected for plotting.")
+# In duplicate mode, extract the shared pseudotype name for use in plot captions
+pt_caption <- ""
+legend_name <- "Pseudotype + Sample ID"
+if (assay_mode == "duplicate") {
+  pt_val <- tryCatch(
+    suppressMessages(
+      read_excel(excel_file, sheet = plate_sheets[1], range = pt_cells[1], col_names = FALSE)[[1]]
+    ),
+    error = function(e) NA
+  )
+  pt_name <- if (length(pt_val) > 0 && !is.na(pt_val) && trimws(as.character(pt_val)) != "")
+    trimws(as.character(pt_val)) else ""
+  pt_caption <- if (nchar(pt_name) > 0) paste("Pseudotype:", pt_name) else ""
+  legend_name <- "Sample ID"
+}
 
-all_data <- all_data[all_data$Titration %in% active_quadrants, ]
-if (nrow(all_data) == 0) stop("Error: No data left after applying quadrant filters.")
+active_sections <- names(which(section_flags))
+if (length(active_sections) == 0) stop("Error: No sections selected for plotting.")
 
-color_map <- c(Q1 = q1_colour, Q2 = q2_colour, Q3 = q3_colour, Q4 = q4_colour)
-color_map <- color_map[active_quadrants]
+all_data <- all_data[all_data$Titration %in% active_sections, ]
+if (nrow(all_data) == 0) stop("Error: No data left after applying section filters.")
+
+color_map <- section_colours[active_sections]
+
+# Build legend label map from FullLabel column (sample IDs in duplicate, "pt + sid" in triplicate)
+summary_labels <- sapply(active_sections, function(s) {
+  val <- unique(all_data$FullLabel[all_data$Titration == s])
+  val <- val[!is.na(val) & val != ""]
+  if (length(val) == 0) return(s)
+  return(val[1])
+})
+names(summary_labels) <- active_sections
 
 ####### UTILITY TO BUILD PLOT + LEGEND SIDE BY SIDE #######
 # bg: outer background fill — use "transparent" for web display, "white" for Excel embedding
@@ -141,15 +188,16 @@ make_fixed_plot <- function(base_plot, legend_width = 0.35, total_width = 8, hei
   cowplot::plot_grid(plot_bg, legend_bg, ncol = 2, rel_widths = c(1, legend_width))
 }
 
-####### SUMMARY PLOT (Q1–Q4) #######
+####### SUMMARY PLOT #######
 summary_base <- ggplot(all_data, aes(x = Dilution, y = Mean, color = Titration, group = Titration)) +
   geom_line() +
   geom_point() +
   geom_errorbar(aes(ymin = Min, ymax = Max), width = 0.2) +
   scale_x_discrete(labels = function(x) ifelse(x == "0", "NSC", x)) +
   scale_y_log10(breaks = scales::log_breaks(n = 6), limits = c(10, NA)) +
-  scale_color_manual(values = color_map) +
-  labs(title = plot_title, x = "Sample Dilution", y = "Mean luminescence (cps)") +
+  scale_color_manual(values = color_map, labels = summary_labels, name = legend_name) +
+  labs(title = plot_title, x = "Sample Dilution", y = "Mean luminescence (cps)",
+       caption = pt_caption) +
   facet_wrap(~ Plate) +
   theme_minimal(base_size = 12) +
   theme(
@@ -164,6 +212,8 @@ summary_base <- ggplot(all_data, aes(x = Dilution, y = Mean, color = Titration, 
     axis.ticks = element_line(color = "black"),
     strip.text = element_text(color = "black"),
     plot.title = element_text(hjust = 0.5),
+    plot.caption = element_text(hjust = 0, size = 10, face = "italic", color = "black",
+                                margin = margin(t = 6)),
     legend.position = "right",
     legend.justification = "top",
     legend.background = element_rect(fill = "white", color = NA),
@@ -178,17 +228,17 @@ for (plate in plate_sheets) {
   plate_data <- all_data[all_data$Plate == plate, ]
   if (nrow(plate_data) == 0) next
 
-  plate_data$FullLabel <- sapply(plate_data$Titration, function(q) {
-    val <- unique(plate_data$FullLabel[plate_data$Titration == q])
+  plate_data$FullLabel <- sapply(plate_data$Titration, function(s) {
+    val <- unique(plate_data$FullLabel[plate_data$Titration == s])
     val <- val[!is.na(val) & val != ""]
-    if (length(val) == 0) return(q)
+    if (length(val) == 0) return(s)
     return(val[1])
   })
 
-  legend_labels <- sapply(unique(plate_data$Titration), function(q) {
-    val <- unique(plate_data$FullLabel[plate_data$Titration == q])
+  legend_labels <- sapply(unique(plate_data$Titration), function(s) {
+    val <- unique(plate_data$FullLabel[plate_data$Titration == s])
     val <- val[!is.na(val) & val != ""]
-    if (length(val) == 0) return(q)
+    if (length(val) == 0) return(s)
     return(val[1])
   })
   names(legend_labels) <- unique(plate_data$Titration)
@@ -200,8 +250,9 @@ for (plate in plate_sheets) {
     geom_errorbar(aes(ymin = Min, ymax = Max), width = 0.2) +
     scale_x_discrete(labels = function(x) ifelse(x == "0", "NSC", x)) +
     scale_y_log10(breaks = scales::log_breaks(n = 6), limits = c(10, NA)) +
-    scale_color_manual(values = color_map, labels = legend_labels, name = "Pseudotype + Sample ID") +
-    labs(title = plate, x = "Sample Dilution", y = "Mean luminescence (cps)") +
+    scale_color_manual(values = color_map, labels = legend_labels, name = legend_name) +
+    labs(title = plate, x = "Sample Dilution", y = "Mean luminescence (cps)",
+         caption = pt_caption) +
     theme_minimal(base_size = 12) +
     theme(
       panel.grid.major = element_blank(),
@@ -215,6 +266,8 @@ for (plate in plate_sheets) {
       axis.ticks = element_line(color = "black"),
       strip.text = element_text(color = "black"),
       plot.title = element_text(hjust = 0.5),
+      plot.caption = element_text(hjust = 0, size = 9, face = "italic", color = "black",
+                                  margin = margin(t = 4)),
       legend.position = "right",
       legend.justification = "top"
     )

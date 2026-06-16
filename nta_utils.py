@@ -16,6 +16,51 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 SETTINGS_PATH = os.path.join(BASE_DIR, "settings.json")
 
+# ── Section / quadrant definitions by assay layout ──────────────────────────
+TRIPLICATE_SECTION_DEFS = [
+    {"name": "Q1", "pt_cell": "B3", "sid_cell": "B4", "cols": ["B", "C", "D"],
+     "nt90_rep_cells": ["B14", "C14", "D14"], "nt50_rep_cells": ["B16", "C16", "D16"],
+     "nt90_avg_cell": "C19", "nt50_avg_cell": "C21"},
+    {"name": "Q2", "pt_cell": "E3", "sid_cell": "E4", "cols": ["E", "F", "G"],
+     "nt90_rep_cells": ["E14", "F14", "G14"], "nt50_rep_cells": ["E16", "F16", "G16"],
+     "nt90_avg_cell": "F19", "nt50_avg_cell": "F21"},
+    {"name": "Q3", "pt_cell": "H3", "sid_cell": "H4", "cols": ["H", "I", "J"],
+     "nt90_rep_cells": ["H14", "I14", "J14"], "nt50_rep_cells": ["H16", "I16", "J16"],
+     "nt90_avg_cell": "I19", "nt50_avg_cell": "I21"},
+    {"name": "Q4", "pt_cell": "K3", "sid_cell": "K4", "cols": ["K", "L", "M"],
+     "nt90_rep_cells": ["K14", "L14", "M14"], "nt50_rep_cells": ["K16", "L16", "M16"],
+     "nt90_avg_cell": "L19", "nt50_avg_cell": "L21"},
+]
+
+# Duplicate mode: 6 sections of 2 columns each.
+# Cell positions assume the duplicate Excel template mirrors the triplicate layout
+# but with 2-column sections: labels at the first column of each section pair,
+# NT90/NT50 replicates at rows 14/16, averages at the last column of each pair rows 19/21.
+DUPLICATE_SECTION_DEFS = [
+    {"name": "S1", "pt_cell": "B3", "sid_cell": "B4", "cols": ["B", "C"],
+     "nt90_rep_cells": ["B14", "C14"], "nt50_rep_cells": ["B16", "C16"],
+     "nt90_avg_cell": "B19", "nt50_avg_cell": "B21"},
+    {"name": "S2", "pt_cell": "D3", "sid_cell": "D4", "cols": ["D", "E"],
+     "nt90_rep_cells": ["D14", "E14"], "nt50_rep_cells": ["D16", "E16"],
+     "nt90_avg_cell": "D19", "nt50_avg_cell": "D21"},
+    {"name": "S3", "pt_cell": "F3", "sid_cell": "F4", "cols": ["F", "G"],
+     "nt90_rep_cells": ["F14", "G14"], "nt50_rep_cells": ["F16", "G16"],
+     "nt90_avg_cell": "F19", "nt50_avg_cell": "F21"},
+    {"name": "S4", "pt_cell": "H3", "sid_cell": "H4", "cols": ["H", "I"],
+     "nt90_rep_cells": ["H14", "I14"], "nt50_rep_cells": ["H16", "I16"],
+     "nt90_avg_cell": "H19", "nt50_avg_cell": "H21"},
+    {"name": "S5", "pt_cell": "J3", "sid_cell": "J4", "cols": ["J", "K"],
+     "nt90_rep_cells": ["J14", "K14"], "nt50_rep_cells": ["J16", "K16"],
+     "nt90_avg_cell": "J19", "nt50_avg_cell": "J21"},
+    {"name": "S6", "pt_cell": "L3", "sid_cell": "L4", "cols": ["L", "M"],
+     "nt90_rep_cells": ["L14", "M14"], "nt50_rep_cells": ["L16", "M16"],
+     "nt90_avg_cell": "L19", "nt50_avg_cell": "L21"},
+]
+
+
+def get_section_defs(assay_mode):
+    return DUPLICATE_SECTION_DEFS if assay_mode == "duplicate" else TRIPLICATE_SECTION_DEFS
+
 # In-memory caches to avoid repeated disk reads
 _settings_cache: dict | None = None
 _template_path_cache: str | None = None
@@ -214,25 +259,35 @@ def load_csv_blocks_standard(csv_stream):
     return blocks
 
 
-def _apply_quadrant_labels(ws, num_pseudotypes, pt_list, sid_list, sample_index):
+def _apply_quadrant_labels(ws, num_pseudotypes, pt_list, sid_list, sample_index,
+                           assay_mode="triplicate"):
     """
-    Write pseudotype and sample-ID labels into the four quadrant header cells of
-    a plate worksheet.  Returns the updated sample_index.
+    Write pseudotype and sample-ID labels into the plate worksheet header cells.
+    Returns the updated sample_index.
 
-    pt_list   – list of pseudotype name strings for this plate
-    sid_list  – list of sample ID strings to draw from (global or per-plate)
+    assay_mode='duplicate': 6 sections of 2 cols, only num_pseudotypes=1 supported
+                            (6 different samples, same pseudotype).
+    assay_mode='triplicate': existing 4-quadrant behaviour unchanged.
     """
-    # Pad pt_list with "Unlabelled" if fewer names provided than slots needed
+    def _consume(idx):
+        val = sid_list[idx] if idx < len(sid_list) else ''
+        new_idx = idx + 1 if idx < len(sid_list) else idx
+        return val, new_idx
+
+    if assay_mode == "duplicate":
+        # 6 sections — only 1 pseudotype supported; up to 6 samples per plate
+        pt_val = pt_list[0] if pt_list else 'Unlabelled'
+        for sec in DUPLICATE_SECTION_DEFS:
+            ws[sec["pt_cell"]] = pt_val
+            v, sample_index = _consume(sample_index)
+            ws[sec["sid_cell"]] = v
+        return sample_index
+
+    # ── Triplicate mode (original logic unchanged) ────────────────────────────
     _np_count = 2 if num_pseudotypes == '2alt' else num_pseudotypes
     pt_list = list(pt_list)
     while len(pt_list) < _np_count:
         pt_list.append("Unlabelled")
-
-    def _consume(idx):
-        """Return (value, new_index), incrementing only when in bounds."""
-        val = sid_list[idx] if idx < len(sid_list) else ''
-        new_idx = idx + 1 if idx < len(sid_list) else idx
-        return val, new_idx
 
     if num_pseudotypes == 1:
         val = pt_list[0] if pt_list else ''
@@ -257,8 +312,8 @@ def _apply_quadrant_labels(ws, num_pseudotypes, pt_list, sid_list, sample_index)
         ws['K3'] = pt_list[1] if len(pt_list) > 1 else ''
         val1, sample_index = _consume(sample_index)
         val2, sample_index = _consume(sample_index)
-        ws['B4'] = val1; ws['E4'] = val1   # Q1/Q2 = first sample
-        ws['H4'] = val2; ws['K4'] = val2   # Q3/Q4 = second sample
+        ws['B4'] = val1; ws['E4'] = val1
+        ws['H4'] = val2; ws['K4'] = val2
     elif num_pseudotypes == 3:
         ws['B3'] = pt_list[0] if len(pt_list) > 0 else ''
         ws['E3'] = pt_list[1] if len(pt_list) > 1 else ''
@@ -292,6 +347,7 @@ def process_csv_to_template(
     sample_id_text,
     data_mode="data_only",
     plate_configs=None,
+    assay_mode="triplicate",
 ):
     """
     plate_configs – optional list of per-plate dicts:
@@ -300,6 +356,9 @@ def process_csv_to_template(
     sample_ids within a plate config resets the index for that plate only.
     If a plate config omits sample_ids, the global sample_id_list with a
     continuing counter is used instead.
+
+    assay_mode – 'triplicate' (default) or 'duplicate'. Duplicate mode writes
+    labels to 6 two-column sections (S1–S6) instead of 4 three-column quadrants.
     """
     if data_mode == "standard":
         blocks = load_csv_blocks_standard(csv_path)
@@ -359,14 +418,18 @@ def process_csv_to_template(
                 local_index = _apply_quadrant_labels(ws, np_val, pt_list, sid_list, local_index)
                 # global_sample_index unchanged — per-plate IDs don't consume it
             else:
-                global_sample_index = _apply_quadrant_labels(ws, np_val, pt_list, global_sid_list, global_sample_index)
+                global_sample_index = _apply_quadrant_labels(ws, np_val, pt_list, global_sid_list, global_sample_index, assay_mode=assay_mode)
         else:
-            global_sample_index = _apply_quadrant_labels(ws, num_pseudotypes, global_pt_list, global_sid_list, global_sample_index)
+            global_sample_index = _apply_quadrant_labels(ws, num_pseudotypes, global_pt_list, global_sid_list, global_sample_index, assay_mode=assay_mode)
 
-        # Determine how many quadrants are filled for logging
+        # Determine how many sections are filled for logging
         _np_used = plate_configs[i].get('num_pseudotypes', num_pseudotypes) if plate_configs and i < len(plate_configs) else num_pseudotypes
-        _np_count_used = 2 if _np_used == '2alt' else int(_np_used) if str(_np_used).isdigit() else num_pseudotypes
-        logger.info("  Plate %d  loaded (%d quadrant(s))", i + 1, min(_np_count_used, 4))
+        if assay_mode == "duplicate":
+            _sections_used = 6
+        else:
+            _np_count_used = 2 if _np_used == '2alt' else int(_np_used) if str(_np_used).isdigit() else num_pseudotypes
+            _sections_used = min(_np_count_used, 4)
+        logger.info("  Plate %d  loaded (%d section(s))", i + 1, _sections_used)
 
     wb.remove(template_sheet)
 
@@ -375,7 +438,7 @@ def process_csv_to_template(
     else:
         wb.save(output_path)
 
-def extract_final_titres_openpyxl(output_path):
+def extract_final_titres_openpyxl(output_path, assay_mode="triplicate"):
     wb = load_workbook(output_path)
 
     if "Data Summary" in wb.sheetnames:
@@ -383,26 +446,47 @@ def extract_final_titres_openpyxl(output_path):
 
     summary_ws = wb.create_sheet("Data Summary", 0)
 
-    summary_ws.append([
-        "Plate", "Pseudotype", "Sample ID", 
-        "NT 90% Replicate 1", "NT 90% Replicate 2", "NT 90% Replicate 3", "NT 90%",
-        "NT 50% Replicate 1", "NT 50% Replicate 2", "NT 50% Replicate 3", "NT 50%"
-    ])
+    light_green = PatternFill(start_color="AFE1AF", end_color="AFE1AF", fill_type="solid")
+    dark_green  = PatternFill(start_color="89D289", end_color="89D289", fill_type="solid")
+    light_blue  = PatternFill(start_color="7CAFB1", end_color="7CAFB1", fill_type="solid")
+    dark_blue   = PatternFill(start_color="5F9EA0", end_color="5F9EA0", fill_type="solid")
+    bold_font   = Font(bold=True)
+    thin_border = Border(
+        left=Side(style="thin"), right=Side(style="thin"),
+        top=Side(style="thin"), bottom=Side(style="thin")
+    )
 
-    for col in range(1, 12):
+    section_defs = get_section_defs(assay_mode)
+
+    if assay_mode == "duplicate":
+        headers = [
+            "Plate", "Pseudotype", "Sample ID",
+            "NT 90% Replicate 1", "NT 90% Replicate 2", "NT 90%",
+            "NT 50% Replicate 1", "NT 50% Replicate 2", "NT 50%",
+        ]
+        n_cols = 9
+        # col index → fill  (1-based, cols 4 onward)
+        col_fills = {4: light_blue, 5: light_blue, 6: dark_blue,
+                     7: light_green, 8: light_green, 9: dark_green}
+    else:
+        headers = [
+            "Plate", "Pseudotype", "Sample ID",
+            "NT 90% Replicate 1", "NT 90% Replicate 2", "NT 90% Replicate 3", "NT 90%",
+            "NT 50% Replicate 1", "NT 50% Replicate 2", "NT 50% Replicate 3", "NT 50%",
+        ]
+        n_cols = 11
+        col_fills = {4: light_blue, 5: light_blue, 6: light_blue, 7: dark_blue,
+                     8: light_green, 9: light_green, 10: light_green, 11: dark_green}
+
+    summary_ws.append(headers)
+
+    for col in range(1, n_cols + 1):
         cell = summary_ws.cell(row=1, column=col)
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-
-    
-
-
-    # Excel cell reference location 
-    nt90_cells = [["B14", "C14", "D14"], ["E14", "F14", "G14"], ["H14", "I14", "J14"], ["K14", "L14", "M14"]]
-    nt50_cells = [["B16", "C16", "D16"], ["E16", "F16", "G16"], ["H16", "I16", "J16"], ["K16", "L16", "M16"]]
-    pseudotype_cells = ["B3", "E3", "H3", "K3"]
-    sample_id_cells = ["B4", "E4", "H4", "K4"]
-    nt90_avg_cells = ["C19", "F19", "I19", "L19"]
-    nt50_avg_cells = ["C21", "F21", "I21", "L21"]
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.font = bold_font
+        cell.border = thin_border
+        if col in col_fills:
+            cell.fill = col_fills[col]
 
     for sheet_name in wb.sheetnames:
         if not sheet_name.startswith("Plate"):
@@ -410,82 +494,33 @@ def extract_final_titres_openpyxl(output_path):
 
         ws = wb[sheet_name]
 
-        # Count how many pseudotypes are filled
-        filled_pseudotypes = [
-            bool(ws[cell].value and str(ws[cell].value).strip()) 
-            for cell in pseudotype_cells
-        ]
-        num_pseudotypes = sum(filled_pseudotypes)
+        for sec in section_defs:
+            pt_val = ws[sec["pt_cell"]].value
+            if not pt_val or not str(pt_val).strip():
+                continue
 
-        # Only include as many columns as valid pseudotypes (up to 4, but can be 3 or fewer)
-        for i in range(num_pseudotypes):
-            pt_formula = f'=IF(TRIM({sheet_name}!{pseudotype_cells[i]})="", "Unlabelled", {sheet_name}!{pseudotype_cells[i]})'
-            sid_cell = sample_id_cells[i]
-            sid_formula = f'=IF(TRIM({sheet_name}!{sid_cell})="", "Unlabelled", {sheet_name}!{sid_cell})'
-            nt90_formulas = [f"={sheet_name}!{cell}" for cell in nt90_cells[i]]
-            nt90_avg = f"={sheet_name}!{nt90_avg_cells[i]}"
-            nt50_formulas = [f"={sheet_name}!{cell}" for cell in nt50_cells[i]]
-            nt50_avg = f"={sheet_name}!{nt50_avg_cells[i]}"
+            pt_formula  = f'=IF(TRIM({sheet_name}!{sec["pt_cell"]})="", "Unlabelled", {sheet_name}!{sec["pt_cell"]})'
+            sid_formula = f'=IF(TRIM({sheet_name}!{sec["sid_cell"]})="", "Unlabelled", {sheet_name}!{sec["sid_cell"]})'
+            nt90_reps   = [f"={sheet_name}!{c}" for c in sec["nt90_rep_cells"]]
+            nt90_avg    = f"={sheet_name}!{sec['nt90_avg_cell']}"
+            nt50_reps   = [f"={sheet_name}!{c}" for c in sec["nt50_rep_cells"]]
+            nt50_avg    = f"={sheet_name}!{sec['nt50_avg_cell']}"
 
-            summary_ws.append([
-                sheet_name,
-                pt_formula,
-                sid_formula,
-                *nt90_formulas,
-                nt90_avg,
-                *nt50_formulas,
-                nt50_avg
-            ])
+            summary_ws.append([sheet_name, pt_formula, sid_formula,
+                                *nt90_reps, nt90_avg, *nt50_reps, nt50_avg])
 
             last_row = summary_ws.max_row
-            for col in range(4, 12):
+            for col in range(4, n_cols + 1):
                 cell = summary_ws.cell(row=last_row, column=col)
                 cell.number_format = '0'
 
-    # === Apply cell colouring ===
-    light_green = PatternFill(start_color="AFE1AF", end_color="AFE1AF", fill_type="solid")
-    dark_green  = PatternFill(start_color="89D289", end_color="89D289", fill_type="solid")
-    light_blue  = PatternFill(start_color="7CAFB1", end_color="7CAFB1", fill_type="solid")
-    dark_blue   = PatternFill(start_color="5F9EA0", end_color="5F9EA0", fill_type="solid")
-
-    for row in summary_ws.iter_rows(min_row=2, max_row=summary_ws.max_row, min_col=4, max_col=11):
-        for idx, cell in enumerate(row, start=4):
-            if idx in (4, 5, 6):  # NT90 Replicates
-                cell.fill = light_blue
-            elif idx == 7:  # NT90 average
-                cell.fill = dark_blue
-            elif idx in (8, 9, 10):  # NT50 Replicates
-                cell.fill = light_green
-            elif idx == 11:  # NT50 average
-                cell.fill = dark_green
-
-    # === Style header row ===
-    bold_font = Font(bold=True)
-    thin_border = Border(
-        left=Side(style="thin"),
-        right=Side(style="thin"),
-        top=Side(style="thin"),
-        bottom=Side(style="thin")
-    )
-
-    for col in range(1, 12):
-        cell = summary_ws.cell(row=1, column=col)
-        cell.font = bold_font
-        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        cell.border = thin_border
-
-    
-        # === Colour header row to match columns ===
-    summary_ws["D1"].fill = light_blue
-    summary_ws["E1"].fill = light_blue # NT50% replicates
-    summary_ws["F1"].fill = light_blue
-    summary_ws["G1"].fill = dark_blue
-
-    summary_ws["H1"].fill = light_green
-    summary_ws["I1"].fill = light_green
-    summary_ws["J1"].fill = light_green # NT90% replicates
-    summary_ws["K1"].fill = dark_green
-
+    # Colour data rows
+    for row in summary_ws.iter_rows(min_row=2, max_row=summary_ws.max_row,
+                                     min_col=4, max_col=n_cols):
+        for cell in row:
+            fill = col_fills.get(cell.column)
+            if fill:
+                cell.fill = fill
 
     if isinstance(output_path, BytesIO):
         output_path.seek(0)
@@ -493,49 +528,52 @@ def extract_final_titres_openpyxl(output_path):
     else:
         wb.save(output_path)
 
-    add_default_to_final_titres(output_path)
+    add_default_to_final_titres(output_path, assay_mode=assay_mode)
 
 
-def add_default_to_final_titres(output_path):
+def add_default_to_final_titres(output_path, assay_mode="triplicate"):
     wb = openpyxl.load_workbook(output_path)
     summary = wb["Data Summary"]
     plate1 = wb["Plate1"]
 
-    # Get dilution series start and end values from Plate1 A5 to A11
     a5_val = plate1["A5"].value
     a11_val = plate1["A11"].value
 
     try:
         a5_val = round(float(a5_val))
-    except:
+    except Exception:
         a5_val = ""
 
     try:
         a11_val = round(float(a11_val))
-    except:
+    except Exception:
         a11_val = ""
 
+    # duplicate: 9 cols (1-3 labels, 4-5 NT90 reps, 6 NT90 avg, 7-8 NT50 reps, 9 NT50 avg)
+    # triplicate: 11 cols (1-3 labels, 4-6 NT90 reps, 7 NT90 avg, 8-10 NT50 reps, 11 NT50 avg)
+    # Apply boundary substitution to replicate cols only (not the avg col at the end)
+    rep_max_col = 8 if assay_mode == "duplicate" else 10
+    total_cols  = 9 if assay_mode == "duplicate" else 11
 
-    for row in summary.iter_rows(min_row=2, max_row=summary.max_row, min_col=4, max_col=10):
+    for row in summary.iter_rows(min_row=2, max_row=summary.max_row, min_col=4, max_col=rep_max_col):
         for cell in row:
             if isinstance(cell.value, str) and cell.value.startswith("="):
-                # leave formulas intact
                 continue
             if (cell.value in (None, "")) and a5_val:
                 cell.value = f"≤{a5_val}"
             elif isinstance(cell.value, (float, int)) and a11_val and cell.value > a11_val:
                 cell.value = f"≥{a11_val}"
 
-    for row in summary.iter_rows(min_row=2, max_row=summary.max_row, min_col=1, max_col=11):
+    for row in summary.iter_rows(min_row=2, max_row=summary.max_row, min_col=1, max_col=total_cols):
         for cell in row:
             try:
                 if isinstance(cell.value, (float, int)):
                     cell.value = int(round(cell.value))
-            except:
+            except Exception:
                 pass
             cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    for col in range(1, 12):
+    for col in range(1, total_cols + 1):
         summary.column_dimensions[get_column_letter(col)].width = 15
 
     if isinstance(output_path, BytesIO):
@@ -549,88 +587,76 @@ def add_default_to_final_titres(output_path):
 # Error Flagging — triplicate and titre replicate outlier detection
 # ════════════════════════════════════════════════════════════════
 
-def _is_outlier_in_triple(values, threshold_log2=1.0):
+def _is_outlier_in_reps(values, threshold_log2=1.0):
     """
-    Given exactly 3 numeric values, check if any single value is an outlier.
-    An outlier is defined as having a log2 fold difference > threshold from
-    the median of the other two values.
-    
-    Returns a list of booleans (same length as values) indicating which are outliers,
-    or None if there aren't enough valid values to assess.
+    Given 2 or 3 numeric values (replicates), return a same-length list of
+    booleans indicating which are outliers (log2 fold diff > threshold), or
+    None if there are fewer than 2 valid values.
     """
+    n_reps = len(values)
     nums = []
     for v in values:
         try:
             n = float(v)
-            if n > 0:
-                nums.append(n)
-            else:
-                nums.append(None)
+            nums.append(n if n > 0 else None)
         except (ValueError, TypeError):
             nums.append(None)
-    
-    valid_count = sum(1 for n in nums if n is not None)
-    if valid_count < 2:
-        return None  # Not enough data to assess
-    
-    outlier_flags = [False, False, False]
-    
-    if valid_count == 3:
-        # Check each value against the median of the other two
-        for i in range(3):
-            others = [nums[j] for j in range(3) if j != i and nums[j] is not None]
-            if len(others) == 2:
-                median_others = (others[0] + others[1]) / 2
-                if median_others > 0 and nums[i] is not None:
-                    fold_diff = abs(math.log2(nums[i] / median_others))
-                    if fold_diff > threshold_log2:
-                        outlier_flags[i] = True
-    elif valid_count == 2:
-        # With only 2 values, check if they differ by more than threshold
-        valid_vals = [(i, nums[i]) for i in range(3) if nums[i] is not None]
-        if len(valid_vals) == 2:
-            ratio = valid_vals[0][1] / valid_vals[1][1]
-            if abs(math.log2(ratio)) > threshold_log2:
-                # Flag both as potentially problematic
-                outlier_flags[valid_vals[0][0]] = True
-                outlier_flags[valid_vals[1][0]] = True
-    
-    if any(outlier_flags):
-        return outlier_flags
-    return None
+
+    valid_idxs = [i for i, n in enumerate(nums) if n is not None]
+    if len(valid_idxs) < 2:
+        return None
+
+    outlier_flags = [False] * n_reps
+
+    if len(valid_idxs) >= 3:
+        for i in valid_idxs:
+            others = [nums[j] for j in valid_idxs if j != i]
+            median_others = sum(others) / len(others)
+            if median_others > 0:
+                fold_diff = abs(math.log2(nums[i] / median_others))
+                if fold_diff > threshold_log2:
+                    outlier_flags[i] = True
+    else:
+        # Exactly 2 valid values — flag both if they disagree beyond threshold
+        i0, i1 = valid_idxs[0], valid_idxs[1]
+        if abs(math.log2(nums[i0] / nums[i1])) > threshold_log2:
+            outlier_flags[i0] = True
+            outlier_flags[i1] = True
+
+    return outlier_flags if any(outlier_flags) else None
 
 
-def flag_triplicate_errors(output_path, threshold_log2=1.0):
+# Keep legacy alias so callers that import _is_outlier_in_triple directly still work
+_is_outlier_in_triple = _is_outlier_in_reps
+
+
+def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplicate"):
     """
-    Scan all Plate sheets for triplicate outliers in raw luminescence data
-    (rows 5-12) and in NT50/NT90 replicate values. Creates an 'Errors' sheet
-    at the end of the workbook listing all flagged issues.
-    
+    Scan all Plate sheets for replicate outliers in raw luminescence data
+    (rows 5-12) and in NT50/NT90 replicate values. Creates an 'Errors' sheet.
+    Works for both triplicate (3-rep) and duplicate (2-rep) assay modes.
     Returns the number of errors found.
     """
     wb = openpyxl.load_workbook(output_path)
-    
-    # Remove existing Errors sheet if present
+
     if "Errors" in wb.sheetnames:
         wb.remove(wb["Errors"])
-    
+
     errors_ws = wb.create_sheet("Errors")
-    
-    # Style definitions
-    header_font = Font(bold=True, color="FFFFFF")
-    header_fill = PatternFill(start_color="C0392B", end_color="C0392B", fill_type="solid")
-    section_fill = PatternFill(start_color="FADBD8", end_color="FADBD8", fill_type="solid")
-    section_font = Font(bold=True, color="922B21")
-    warn_fill = PatternFill(start_color="FFF3CD", end_color="FFF3CD", fill_type="solid")
+
+    header_font  = Font(bold=True, color="FFFFFF")
+    header_fill  = PatternFill(start_color="C0392B", end_color="C0392B", fill_type="solid")
+    warn_fill    = PatternFill(start_color="FFF3CD", end_color="FFF3CD", fill_type="solid")
+    nt_fill      = PatternFill(start_color="F5B7B1", end_color="F5B7B1", fill_type="solid")
     center_align = Alignment(horizontal="center", vertical="center")
-    thin_border = Border(
+    thin_border  = Border(
         left=Side(style="thin"), right=Side(style="thin"),
         top=Side(style="thin"), bottom=Side(style="thin")
     )
-    
-    # Header row
+
+    rep_label = "Duplicate" if assay_mode == "duplicate" else "Triplicate"
     headers = [
-        "Error Type", "Plate", "Quadrant", "Pseudotype", "Sample ID",
+        "Error Type", "Plate", "Section", "Pseudotype", "Sample ID",
         "Dilution / Metric", "Rep 1", "Rep 2", "Rep 3",
         "Flagged Replicate(s)", "Log₂ Fold Diff"
     ]
@@ -641,31 +667,16 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0):
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = thin_border
-    
-    # Column widths
+
     col_widths = [18, 10, 10, 18, 18, 18, 12, 12, 12, 20, 14]
     for i, w in enumerate(col_widths, 1):
         errors_ws.column_dimensions[get_column_letter(i)].width = w
-    
-    # Quadrant definitions
-    quadrant_defs = [
-        {'name': 'Q1', 'pt_cell': 'B3', 'sid_cell': 'B4', 'data_cols': ['B', 'C', 'D'],
-         'nt90_cells': ['B14', 'C14', 'D14'], 'nt50_cells': ['B16', 'C16', 'D16']},
-        {'name': 'Q2', 'pt_cell': 'E3', 'sid_cell': 'E4', 'data_cols': ['E', 'F', 'G'],
-         'nt90_cells': ['E14', 'F14', 'G14'], 'nt50_cells': ['E16', 'F16', 'G16']},
-        {'name': 'Q3', 'pt_cell': 'H3', 'sid_cell': 'H4', 'data_cols': ['H', 'I', 'J'],
-         'nt90_cells': ['H14', 'I14', 'J14'], 'nt50_cells': ['H16', 'I16', 'J16']},
-        {'name': 'Q4', 'pt_cell': 'K3', 'sid_cell': 'K4', 'data_cols': ['K', 'L', 'M'],
-         'nt90_cells': ['K14', 'L14', 'M14'], 'nt50_cells': ['K16', 'L16', 'M16']},
-    ]
-    
-    # Get dilution labels from first plate
+
+    section_defs = get_section_defs(assay_mode)
+
+    # Build dilution labels from the first Plate sheet
     dilution_labels = []
-    first_plate = None
-    for sn in wb.sheetnames:
-        if sn.startswith("Plate"):
-            first_plate = sn
-            break
+    first_plate = next((sn for sn in wb.sheetnames if sn.startswith("Plate")), None)
     if first_plate:
         ws_fp = wb[first_plate]
         for row in range(5, 13):
@@ -682,190 +693,109 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0):
                     dilution_labels.append(str(num_val))
             except (ValueError, TypeError):
                 dilution_labels.append(str(val) if val else f"Row {row}")
-    
+
     error_count = 0
-    
+
+    def _append_error(error_type, sheet_name, sec_name, pseudotype, sample_id,
+                      metric, values, outlier_flags):
+        nonlocal error_count
+        nums = []
+        for v in values:
+            try:
+                nums.append(float(v))
+            except (ValueError, TypeError):
+                nums.append(None)
+
+        valid_idxs = [i for i, n in enumerate(nums) if n is not None and outlier_flags[i]]
+        max_fold = 0.0
+        for i in valid_idxs:
+            others = [nums[j] for j in range(len(nums)) if j != i and nums[j] is not None]
+            if others:
+                med = sum(others) / len(others)
+                if med > 0:
+                    max_fold = max(max_fold, abs(math.log2(nums[i] / med)))
+
+        flagged_reps = ", ".join([f"Rep {i+1}" for i in range(len(outlier_flags)) if outlier_flags[i]])
+        display_vals = []
+        for v in values:
+            try:
+                display_vals.append(round(float(v)))
+            except (ValueError, TypeError):
+                display_vals.append("—")
+        # Pad to 3 columns (Rep 3 is empty for duplicate)
+        while len(display_vals) < 3:
+            display_vals.append("")
+
+        errors_ws.append([
+            error_type, sheet_name, sec_name, pseudotype, sample_id,
+            metric, display_vals[0], display_vals[1], display_vals[2],
+            flagged_reps, f"{max_fold:.2f}"
+        ])
+        error_count += 1
+
     for sheet_name in wb.sheetnames:
         if not sheet_name.startswith("Plate"):
             continue
-        
+
         ws = wb[sheet_name]
-        
-        for quad in quadrant_defs:
-            pt_val = ws[quad['pt_cell']].value
+
+        for sec in section_defs:
+            pt_val = ws[sec["pt_cell"]].value
             if not pt_val or not str(pt_val).strip():
-                continue  # Skip unused quadrants
-            
+                continue
+
             pseudotype = str(pt_val).strip()
-            sid_val = ws[quad['sid_cell']].value
+            sid_val = ws[sec["sid_cell"]].value
             sample_id = str(sid_val).strip() if sid_val and str(sid_val).strip() else "Unlabelled"
-            
-            # ── Check raw luminescence triplicates (rows 5-12) ──
+
+            # Raw luminescence replicates (rows 5-12)
             for row_idx, excel_row in enumerate(range(5, 13)):
-                values = []
-                for col in quad['data_cols']:
-                    values.append(ws[f'{col}{excel_row}'].value)
-                
-                outliers = _is_outlier_in_triple(values, threshold_log2=threshold_log2)
-                if outliers is not None:
-                    # Calculate the max log2 fold diff for display
-                    nums = []
-                    for v in values:
-                        try:
-                            nums.append(float(v))
-                        except (ValueError, TypeError):
-                            nums.append(None)
-                    
-                    max_fold = 0
-                    for i in range(3):
-                        if outliers[i] and nums[i] is not None:
-                            others = [nums[j] for j in range(3) if j != i and nums[j] is not None]
-                            if others:
-                                median_others = sum(others) / len(others)
-                                if median_others > 0:
-                                    fold = abs(math.log2(nums[i] / median_others))
-                                    max_fold = max(max_fold, fold)
-                    
-                    flagged_reps = ", ".join([f"Rep {i+1}" for i in range(3) if outliers[i]])
+                values = [ws[f'{col}{excel_row}'].value for col in sec["cols"]]
+                outliers = _is_outlier_in_reps(values, threshold_log2=threshold_log2)
+                if outliers:
                     dil_label = dilution_labels[row_idx] if row_idx < len(dilution_labels) else f"Row {excel_row}"
-                    
-                    # Format values for display
-                    display_vals = []
-                    for v in values:
-                        try:
-                            display_vals.append(round(float(v)))
-                        except (ValueError, TypeError):
-                            display_vals.append("—")
-                    
-                    errors_ws.append([
-                        "Raw Triplicate",
-                        sheet_name,
-                        quad['name'],
-                        pseudotype,
-                        sample_id,
-                        dil_label,
-                        display_vals[0],
-                        display_vals[1],
-                        display_vals[2],
-                        flagged_reps,
-                        f"{max_fold:.2f}"
-                    ])
-                    error_count += 1
-            
-            # ── Check NT90 replicates ──
-            nt90_values = [ws[cell].value for cell in quad['nt90_cells']]
-            nt90_outliers = _is_outlier_in_triple(nt90_values, threshold_log2=threshold_log2)
-            if nt90_outliers is not None:
-                nums = []
-                for v in nt90_values:
-                    try:
-                        nums.append(float(v))
-                    except (ValueError, TypeError):
-                        nums.append(None)
-                
-                max_fold = 0
-                for i in range(3):
-                    if nt90_outliers[i] and nums[i] is not None:
-                        others = [nums[j] for j in range(3) if j != i and nums[j] is not None]
-                        if others:
-                            median_others = sum(others) / len(others)
-                            if median_others > 0:
-                                fold = abs(math.log2(nums[i] / median_others))
-                                max_fold = max(max_fold, fold)
-                
-                flagged_reps = ", ".join([f"Rep {i+1}" for i in range(3) if nt90_outliers[i]])
-                display_vals = []
-                for v in nt90_values:
-                    try:
-                        display_vals.append(round(float(v)))
-                    except (ValueError, TypeError):
-                        display_vals.append("—")
-                
-                errors_ws.append([
-                    "NT90 Replicate",
-                    sheet_name,
-                    quad['name'],
-                    pseudotype,
-                    sample_id,
-                    "NT90",
-                    display_vals[0],
-                    display_vals[1],
-                    display_vals[2],
-                    flagged_reps,
-                    f"{max_fold:.2f}"
-                ])
-                error_count += 1
-            
-            # ── Check NT50 replicates ──
-            nt50_values = [ws[cell].value for cell in quad['nt50_cells']]
-            nt50_outliers = _is_outlier_in_triple(nt50_values, threshold_log2=threshold_log2)
-            if nt50_outliers is not None:
-                nums = []
-                for v in nt50_values:
-                    try:
-                        nums.append(float(v))
-                    except (ValueError, TypeError):
-                        nums.append(None)
-                
-                max_fold = 0
-                for i in range(3):
-                    if nt50_outliers[i] and nums[i] is not None:
-                        others = [nums[j] for j in range(3) if j != i and nums[j] is not None]
-                        if others:
-                            median_others = sum(others) / len(others)
-                            if median_others > 0:
-                                fold = abs(math.log2(nums[i] / median_others))
-                                max_fold = max(max_fold, fold)
-                
-                flagged_reps = ", ".join([f"Rep {i+1}" for i in range(3) if nt50_outliers[i]])
-                display_vals = []
-                for v in nt50_values:
-                    try:
-                        display_vals.append(round(float(v)))
-                    except (ValueError, TypeError):
-                        display_vals.append("—")
-                
-                errors_ws.append([
-                    "NT50 Replicate",
-                    sheet_name,
-                    quad['name'],
-                    pseudotype,
-                    sample_id,
-                    "NT50",
-                    display_vals[0],
-                    display_vals[1],
-                    display_vals[2],
-                    flagged_reps,
-                    f"{max_fold:.2f}"
-                ])
-                error_count += 1
-    
-    # ── Style data rows ──
+                    _append_error(f"Raw {rep_label}", sheet_name, sec["name"],
+                                  pseudotype, sample_id, dil_label, values, outliers)
+
+            # NT90 replicates
+            nt90_values = [ws[c].value for c in sec["nt90_rep_cells"]]
+            nt90_outliers = _is_outlier_in_reps(nt90_values, threshold_log2=threshold_log2)
+            if nt90_outliers:
+                _append_error("NT90 Replicate", sheet_name, sec["name"],
+                              pseudotype, sample_id, "NT90", nt90_values, nt90_outliers)
+
+            # NT50 replicates
+            nt50_values = [ws[c].value for c in sec["nt50_rep_cells"]]
+            nt50_outliers = _is_outlier_in_reps(nt50_values, threshold_log2=threshold_log2)
+            if nt50_outliers:
+                _append_error("NT50 Replicate", sheet_name, sec["name"],
+                              pseudotype, sample_id, "NT50", nt50_values, nt50_outliers)
+
+    # Style data rows
     for row in errors_ws.iter_rows(min_row=2, max_row=errors_ws.max_row, min_col=1, max_col=len(headers)):
         error_type = row[0].value
         for cell in row:
             cell.alignment = center_align
             cell.border = thin_border
-        # Colour-code by error type
-        if error_type == "Raw Triplicate":
+        if error_type and "Raw" in str(error_type):
             row[0].fill = warn_fill
         elif error_type in ("NT90 Replicate", "NT50 Replicate"):
-            row[0].fill = PatternFill(start_color="F5B7B1", end_color="F5B7B1", fill_type="solid")
-    
-    # If no errors, add a message
+            row[0].fill = nt_fill
+
     if error_count == 0:
-        errors_ws.append(["No errors detected — all triplicates within acceptable range"])
+        msg = f"No errors detected — all {rep_label.lower()}s within acceptable range"
+        errors_ws.append([msg])
         errors_ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=len(headers))
         cell = errors_ws.cell(row=2, column=1)
         cell.font = Font(italic=True, color="28A745")
         cell.alignment = Alignment(horizontal="center", vertical="center")
-    
+
     if isinstance(output_path, BytesIO):
         output_path.seek(0)
         wb.save(output_path)
     else:
         wb.save(output_path)
-    
+
     return error_count
 
 
@@ -892,6 +822,9 @@ def count_errors_from_workbook(file_bytes):
         return 0, False
 
 
+_duplicate_template_path_cache: str | None = None
+
+
 def save_template_path(path, config_file=CONFIG_PATH):
     global _template_path_cache
     config = load_config()
@@ -899,6 +832,7 @@ def save_template_path(path, config_file=CONFIG_PATH):
     with open(config_file, "w") as f:
         json.dump(config, f, indent=4)
     _template_path_cache = path if os.path.exists(path) else None
+
 
 def load_template_path(config_file=CONFIG_PATH):
     global _template_path_cache
@@ -911,11 +845,36 @@ def load_template_path(config_file=CONFIG_PATH):
     _template_path_cache = template_path
     return template_path
 
+
+def save_duplicate_template_path(path, config_file=CONFIG_PATH):
+    global _duplicate_template_path_cache
+    config = load_config()
+    config["duplicate_template_path"] = path
+    with open(config_file, "w") as f:
+        json.dump(config, f, indent=4)
+    _duplicate_template_path_cache = path if os.path.exists(path) else None
+
+
+def load_duplicate_template_path(config_file=CONFIG_PATH):
+    global _duplicate_template_path_cache
+    if _duplicate_template_path_cache and os.path.exists(_duplicate_template_path_cache):
+        return _duplicate_template_path_cache
+    config = load_config()
+    path = config.get("duplicate_template_path")
+    if not path or not os.path.exists(path):
+        raise FileNotFoundError(
+            "No duplicate assay template is configured. "
+            "Please upload one in Settings → Templates."
+        )
+    _duplicate_template_path_cache = path
+    return path
+
 DEFAULT_SETTINGS = {
     "timestamp_in_filename": False,
     "error_flagging": False,
     "default_data_mode": "standard",
     "default_num_pseudotypes": 1,
+    "default_assay_layout": "triplicate",
     "outlier_threshold_log2": 1.0,
     "sigmoid_r2_threshold": 0.5,
     "lod_censor_include": False,
@@ -929,7 +888,8 @@ DEFAULT_SETTINGS = {
             "Q4": "#d783ff"
         }
     },
-    "selected_preset": "default"
+    "selected_preset": "default",
+    "quadrants": {"Q1": True, "Q2": True, "Q3": True, "Q4": True},
 }
 
 def load_settings():
@@ -955,37 +915,35 @@ def save_settings(settings):
     _settings_cache = dict(settings)
 
 
-def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path):
+def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path, assay_mode="triplicate"):
     """
     Generate sigmoidData.csv from processed Excel workbook.
+    assay_mode='duplicate' uses 6 two-column sections (S1–S6).
     """
-    import math
     import tempfile
-    
+
     if isinstance(excel_path_or_bytes, BytesIO):
         excel_path_or_bytes.seek(0)
         with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp:
             tmp.write(excel_path_or_bytes.read())
             temp_path = tmp.name
-        
         wb = load_workbook(temp_path)
-        
-        import os
         os.remove(temp_path)
     else:
         wb = load_workbook(excel_path_or_bytes)
-    
+
+    section_defs = get_section_defs(assay_mode)
     all_rows = []
     debug_info = []
     sample_counter = 1
-    
+
     for sheet_name in wb.sheetnames:
         if not sheet_name.startswith("Plate"):
             continue
-        
+
         ws = wb[sheet_name]
         debug_info.append(f"Processing sheet: {sheet_name}")
-        
+
         dilutions = []
         for row in range(5, 12):
             val = ws[f'A{row}'].value
@@ -993,96 +951,66 @@ def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path):
                 dilutions.append(float(val))
             except (ValueError, TypeError):
                 dilutions.append(None)
-        
-        debug_info.append(f"  Dilutions: {dilutions}")
-        
+
         dilution_log2 = []
         for d in dilutions:
             if d and d > 0:
                 dilution_log2.append(-math.log2(d))
             else:
                 dilution_log2.append(None)
-        
-        debug_info.append(f"  DilutionLog2: {dilution_log2}")
-        
-        quadrants = [
-            {'virus_cell': 'B3', 'sample_cell': 'B4', 'data_cols': ['B', 'C', 'D'], 'nsc_cols': ['B', 'C', 'D']},
-            {'virus_cell': 'E3', 'sample_cell': 'E4', 'data_cols': ['E', 'F', 'G'], 'nsc_cols': ['E', 'F', 'G']},
-            {'virus_cell': 'H3', 'sample_cell': 'H4', 'data_cols': ['H', 'I', 'J'], 'nsc_cols': ['H', 'I', 'J']},
-            {'virus_cell': 'K3', 'sample_cell': 'K4', 'data_cols': ['K', 'L', 'M'], 'nsc_cols': ['K', 'L', 'M']},
-        ]
-        
-        for quad_idx, quad in enumerate(quadrants):
-            virus = ws[quad['virus_cell']].value
-            sample = ws[quad['sample_cell']].value
-            
-            debug_info.append(f"  Quadrant {quad_idx+1}: Virus={virus}, Sample={sample}")
-            
-            virus_empty = not virus or not str(virus).strip()
+
+        for sec_idx, sec in enumerate(section_defs):
+            virus  = ws[sec["pt_cell"]].value
+            sample = ws[sec["sid_cell"]].value
+            data_cols = sec["cols"]
+
+            virus_empty  = not virus  or not str(virus).strip()
             sample_empty = not sample or not str(sample).strip()
             if virus_empty and sample_empty:
-                debug_info.append(f"    Skipped: Both virus and sample are empty (unused quadrant)")
                 continue
-            
+
             nsc_values = []
-            for col in quad['nsc_cols']:
-                cell_ref = f"{col}12"
-                val = ws[cell_ref].value
+            for col in data_cols:
+                val = ws[f"{col}12"].value
                 try:
                     nsc_values.append(float(val))
                 except (ValueError, TypeError):
                     pass
-            
+
             if not nsc_values:
-                debug_info.append(f"    Skipped: No valid NSC values")
                 continue
-            
+
             nsc_mean = sum(nsc_values) / len(nsc_values)
-            
             if nsc_mean == 0:
-                debug_info.append(f"    Skipped: NSC mean is zero")
                 continue
-            
+
             has_data = False
             for row in range(5, 12):
-                for col in quad['data_cols']:
-                    cell_ref = f"{col}{row}"
-                    val = ws[cell_ref].value
+                for col in data_cols:
                     try:
-                        float(val)
+                        float(ws[f"{col}{row}"].value)
                         has_data = True
                         break
                     except (ValueError, TypeError):
                         pass
                 if has_data:
                     break
-            
+
             if not has_data:
-                debug_info.append(f"    Skipped: No data in dilution rows")
                 continue
-            
-            if not virus or str(virus).strip() == '':
-                virus_str = 'Unlabelled'
-            else:
-                virus_str = str(virus).strip()
-            
-            if not sample or str(sample).strip() == '':
+
+            virus_str  = str(virus).strip()  if virus  and str(virus).strip()  else 'Unlabelled'
+            if not sample or not str(sample).strip():
                 sample_str = f'Unlabelled{sample_counter}'
                 sample_counter += 1
             else:
                 sample_str = str(sample).strip()
-            
-            debug_info.append(f"    Processing as: Virus={virus_str}, Sample={sample_str}")
-            debug_info.append(f"    NSC mean: {nsc_mean}")
-            
-            quad_data_count = 0
+
             for i, row in enumerate(range(5, 12)):
                 rep_values = []
-                for col in quad['data_cols']:
-                    cell_ref = f"{col}{row}"
-                    val = ws[cell_ref].value
+                for col in data_cols:
                     try:
-                        rep_values.append(float(val))
+                        rep_values.append(float(ws[f"{col}{row}"].value))
                     except (ValueError, TypeError):
                         rep_values.append(None)
 
@@ -1090,31 +1018,29 @@ def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path):
                 if not valid_values:
                     continue
 
-                triplicate_mean = sum(valid_values) / len(valid_values)
-                neutralisation = 100 * (1 - (triplicate_mean / nsc_mean))
+                rep_mean = sum(valid_values) / len(valid_values)
+                neutralisation = 100 * (1 - (rep_mean / nsc_mean))
 
                 if dilution_log2[i] is not None:
                     all_rows.append({
-                        'Plate': sheet_name,
-                        'Quadrant': f'Q{quad_idx + 1}',
-                        'Virus': virus_str,
-                        'Sample': sample_str,
-                        'Dilution': dilutions[i],
-                        'DilutionLog2': dilution_log2[i],
-                        'Rep1': rep_values[0] if len(rep_values) > 0 and rep_values[0] is not None else '',
-                        'Rep2': rep_values[1] if len(rep_values) > 1 and rep_values[1] is not None else '',
-                        'Rep3': rep_values[2] if len(rep_values) > 2 and rep_values[2] is not None else '',
-                        'Rep_Mean': round(triplicate_mean, 4),
-                        'NSC_Mean': round(nsc_mean, 4),
-                        'Neutralisation': round(neutralisation, 4)
+                        'Plate':         sheet_name,
+                        'Quadrant':      sec["name"],
+                        'Virus':         virus_str,
+                        'Sample':        sample_str,
+                        'Dilution':      dilutions[i],
+                        'DilutionLog2':  dilution_log2[i],
+                        'Rep1':          rep_values[0] if len(rep_values) > 0 and rep_values[0] is not None else '',
+                        'Rep2':          rep_values[1] if len(rep_values) > 1 and rep_values[1] is not None else '',
+                        'Rep3':          rep_values[2] if len(rep_values) > 2 and rep_values[2] is not None else '',
+                        'Rep_Mean':      round(rep_mean, 4),
+                        'NSC_Mean':      round(nsc_mean, 4),
+                        'Neutralisation': round(neutralisation, 4),
                     })
-                    quad_data_count += 1
-
-            debug_info.append(f"    Added {quad_data_count} data points")
 
     if all_rows:
+        fieldnames = ['Plate', 'Quadrant', 'Virus', 'Sample', 'Dilution', 'DilutionLog2',
+                      'Rep1', 'Rep2', 'Rep3', 'Rep_Mean', 'NSC_Mean', 'Neutralisation']
         with open(output_csv_path, 'w', newline='') as csvfile:
-            fieldnames = ['Plate', 'Quadrant', 'Virus', 'Sample', 'Dilution', 'DilutionLog2', 'Rep1', 'Rep2', 'Rep3', 'Rep_Mean', 'NSC_Mean', 'Neutralisation']
             writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(all_rows)
@@ -1122,7 +1048,7 @@ def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path):
     else:
         debug_str = "\n".join(debug_info)
         raise ValueError(f"No valid data found in Plate sheets to generate sigmoid CSV.\n\nDebug info:\n{debug_str}")
-    
+
     return output_csv_path
 
 
