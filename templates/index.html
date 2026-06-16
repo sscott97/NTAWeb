@@ -120,18 +120,16 @@
             Change
           </button>
         </div>
-        <!-- Inline upload form, revealed by Change button -->
+        <!-- Inline template upload — note: NOT a nested form, uses fetch instead -->
         <div id="dupTemplateUploadWrap" style="display: none; margin-top: 0.5rem;">
-          <form method="post" action="{{ url_for('save_duplicate_template') }}"
-                enctype="multipart/form-data" id="dupTemplateForm"
-                style="display: flex; gap: 0.5rem; align-items: center;">
-            <input type="file" name="duplicate_template_file" id="dupTemplateFile"
-                   accept=".xlsx" class="form-control form-control-sm"
-                   style="font-size: 0.78rem; flex: 1;">
-            <button type="submit" class="btn btn-sm btn-success" style="white-space: nowrap; font-size: 0.78rem;">Save</button>
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <input type="file" id="dupTemplateFile" accept=".xlsx"
+                   class="form-control form-control-sm" style="font-size: 0.78rem; flex: 1;">
+            <button type="button" id="saveDupTemplateBtn"
+                    class="btn btn-sm btn-success" style="white-space: nowrap; font-size: 0.78rem;">Save</button>
             <button type="button" id="cancelDupTemplateBtn"
                     class="btn btn-sm btn-outline-secondary" style="white-space: nowrap; font-size: 0.78rem;">Cancel</button>
-          </form>
+          </div>
         </div>
       </div>
 
@@ -279,6 +277,11 @@
     if (ptSection) ptSection.style.display = (mode === 'duplicate') ? 'none' : '';
     var dupRow = document.getElementById('duplicateTemplateRow');
     if (dupRow) dupRow.style.display = (mode === 'duplicate') ? '' : 'none';
+    // In duplicate mode there is always exactly 1 pseudotype — reset so submit validation doesn't block
+    if (mode === 'duplicate') {
+      var npInput = document.getElementById('num_pseudotypes');
+      if (npInput) npInput.value = '1';
+    }
     if (window.renderPreview) window.renderPreview();
     localStorage.setItem('nta-assay-mode', mode);
     if (!silent) {
@@ -1277,10 +1280,13 @@ document.addEventListener('DOMContentLoaded', function() {
   pseudotypeInput.addEventListener('input', saveFormData);
   sampleIdInput.addEventListener('input', saveFormData);
 
-  // ── Duplicate template Change / Cancel buttons ─────────
+  // ── Duplicate template Change / Save / Cancel ──────────
   const changeDupBtn   = document.getElementById('changeDupTemplateBtn');
   const cancelDupBtn   = document.getElementById('cancelDupTemplateBtn');
+  const saveDupBtn     = document.getElementById('saveDupTemplateBtn');
   const dupUploadWrap  = document.getElementById('dupTemplateUploadWrap');
+  const dupTemplateFile = document.getElementById('dupTemplateFile');
+
   if (changeDupBtn && dupUploadWrap) {
     changeDupBtn.addEventListener('click', function() {
       dupUploadWrap.style.display = '';
@@ -1291,6 +1297,36 @@ document.addEventListener('DOMContentLoaded', function() {
     cancelDupBtn.addEventListener('click', function() {
       dupUploadWrap.style.display = 'none';
       if (changeDupBtn) changeDupBtn.style.display = '';
+      if (dupTemplateFile) dupTemplateFile.value = '';
+    });
+  }
+  if (saveDupBtn && dupTemplateFile) {
+    saveDupBtn.addEventListener('click', async function() {
+      const file = dupTemplateFile.files[0];
+      if (!file) { showToast('Please select an .xlsx file first.', 'warning'); return; }
+      if (!file.name.endsWith('.xlsx')) { showToast('Please select a valid .xlsx file.', 'warning'); return; }
+      const fd = new FormData();
+      fd.append('duplicate_template_file', file);
+      saveDupBtn.disabled = true;
+      saveDupBtn.textContent = 'Saving…';
+      try {
+        const resp = await fetch('{{ url_for("save_duplicate_template") }}', { method: 'POST', body: fd });
+        if (resp.ok || resp.redirected) {
+          const nameEl = document.getElementById('dupTemplateName');
+          if (nameEl) nameEl.textContent = file.name;
+          dupUploadWrap.style.display = 'none';
+          if (changeDupBtn) changeDupBtn.style.display = '';
+          dupTemplateFile.value = '';
+          ntaToast('Duplicate template saved.', 'success', { duration: 3000 });
+        } else {
+          showToast('Upload failed. Please try again.', 'danger');
+        }
+      } catch(err) {
+        showToast('Upload failed. Please try again.', 'danger');
+      } finally {
+        saveDupBtn.disabled = false;
+        saveDupBtn.textContent = 'Save';
+      }
     });
   }
 
@@ -1339,7 +1375,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
       const pseudotypes = pseudotypeText.split(',').map(pt => pt.trim()).filter(pt => pt);
 
-      if (pseudotypes.length < numPseudotypes) {
+      if (window.assayMode !== 'duplicate' && pseudotypes.length < numPseudotypes) {
         const proceed = await showConfirm(
           `You selected <strong>${numPseudotypes} pseudotype(s)</strong> but only entered <strong>${pseudotypes.length}</strong>.<br>Missing pseudotypes will be labelled as "Unlabelled".`,
           'Continue anyway', 'Go back'

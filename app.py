@@ -299,17 +299,20 @@ def process():
         flash("Please enter at least one pseudotype name.", "danger")
         return redirect(url_for("index"))
 
-    raw_np = request.form.get("num_pseudotypes", "1")
-    if raw_np == "2alt":
-        num_pseudotypes = "2alt"
+    if assay_layout == "duplicate":
+        num_pseudotypes = 1
     else:
-        try:
-            num_pseudotypes = int(raw_np)
-            if num_pseudotypes not in [1, 2, 3, 4]:
-                raise ValueError()
-        except ValueError:
-            flash("Invalid pseudotype count. Must be 1–4.", "danger")
-            return redirect(url_for("index"))
+        raw_np = request.form.get("num_pseudotypes", "1")
+        if raw_np == "2alt":
+            num_pseudotypes = "2alt"
+        else:
+            try:
+                num_pseudotypes = int(raw_np)
+                if num_pseudotypes not in [1, 2, 3, 4]:
+                    raise ValueError()
+            except ValueError:
+                flash("Invalid pseudotype count. Must be 1–4.", "danger")
+                return redirect(url_for("index"))
 
     # Per-plate config (optional — sent as JSON when custom per-plate mode is active)
     plate_configs = None
