@@ -29,6 +29,8 @@ q4_flag <- tolower(args[12]) == "true"
 assay_mode <- if (!is.na(args[13]) && args[13] != "") tolower(args[13]) else "triplicate"
 s5_flag <- if (length(args) >= 14 && !is.na(args[14]) && args[14] != "") tolower(args[14]) == "true" else TRUE
 s6_flag <- if (length(args) >= 15 && !is.na(args[15]) && args[15] != "") tolower(args[15]) == "true" else TRUE
+s5_colour <- if (length(args) >= 16 && !is.na(args[16]) && args[16] != "") args[16] else "#6aa84f"
+s6_colour <- if (length(args) >= 17 && !is.na(args[17]) && args[17] != "") args[17] else "#c27ba0"
 
 if (is.na(plot_title) || plot_title == "") {
   plot_title <- tools::file_path_sans_ext(basename(output_plot))
@@ -50,8 +52,7 @@ if (assay_mode == "duplicate") {
   pt_cells      <- c("B3", "D3", "F3", "H3", "J3", "L3")
   sid_cells     <- c("B4", "D4", "F4", "H4", "J4", "L4")
   col_ranges    <- list(1:2, 3:4, 5:6, 7:8, 9:10, 11:12)
-  # 6 colours: reuse the 4 provided + 2 defaults for S5/S6
-  section_colours <- c(q1_colour, q2_colour, q3_colour, q4_colour, "#6aa84f", "#c27ba0")
+  section_colours <- c(q1_colour, q2_colour, q3_colour, q4_colour, s5_colour, s6_colour)
   names(section_colours) <- section_names
   section_flags <- c(S1 = q1_flag, S2 = q2_flag, S3 = q3_flag, S4 = q4_flag, S5 = s5_flag, S6 = s6_flag)
 } else {
@@ -168,14 +169,8 @@ if (nrow(all_data) == 0) stop("Error: No data left after applying section filter
 
 color_map <- section_colours[active_sections]
 
-# Build legend label map from FullLabel column (sample IDs in duplicate, "pt + sid" in triplicate)
-summary_labels <- sapply(active_sections, function(s) {
-  val <- unique(all_data$FullLabel[all_data$Titration == s])
-  val <- val[!is.na(val) & val != ""]
-  if (length(val) == 0) return(s)
-  return(val[1])
-})
-names(summary_labels) <- active_sections
+# Summary graph always uses section names (Q1-4 for triplicate, S1-6 for duplicate)
+summary_labels <- setNames(active_sections, active_sections)
 
 ####### UTILITY TO BUILD PLOT + LEGEND SIDE BY SIDE #######
 # bg: outer background fill — use "transparent" for web display, "white" for Excel embedding
@@ -195,7 +190,8 @@ summary_base <- ggplot(all_data, aes(x = Dilution, y = Mean, color = Titration, 
   geom_errorbar(aes(ymin = Min, ymax = Max), width = 0.2) +
   scale_x_discrete(labels = function(x) ifelse(x == "0", "NSC", x)) +
   scale_y_log10(breaks = scales::log_breaks(n = 6), limits = c(10, NA)) +
-  scale_color_manual(values = color_map, labels = summary_labels, name = legend_name) +
+  scale_color_manual(values = color_map, labels = summary_labels,
+                     name = if (assay_mode == "duplicate") "Section" else "Quadrant") +
   labs(title = plot_title, x = "Sample Dilution", y = "Mean luminescence (cps)",
        caption = pt_caption) +
   facet_wrap(~ Plate) +

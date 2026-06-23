@@ -283,6 +283,7 @@
       if (npInput) npInput.value = '1';
     }
     if (window.renderPreview) window.renderPreview();
+    document.dispatchEvent(new Event('assayModeChanged'));
     localStorage.setItem('nta-assay-mode', mode);
     if (!silent) {
       var label = mode === 'duplicate' ? 'Duplicate mode — 6 sections × 2 replicates' : 'Triplicate mode — 4 quadrants × 3 replicates';
@@ -378,7 +379,7 @@
           var presets = s.presets || {};
           var active  = s.selected_preset || 'default';
           var cols    = presets[active] || {};
-          // Map Q-keys to both Q and S variants (S1-S4 share Q1-Q4 colours)
+          // Q1-Q4 colour each quadrant/section pair; S5/S6 are independent duplicate extras
           var keyMap = {Q1:['Q1','S1'], Q2:['Q2','S2'], Q3:['Q3','S3'], Q4:['Q4','S4']};
           Object.keys(keyMap).forEach(function(qk) {
             if (!cols[qk]) return;
@@ -387,6 +388,8 @@
               COLOUR_SETS.dark[k]  = _deriveDark(cols[qk]);
             });
           });
+          if (cols['S5']) { COLOUR_SETS.light['S5'] = _deriveLight(cols['S5']); COLOUR_SETS.dark['S5'] = _deriveDark(cols['S5']); }
+          if (cols['S6']) { COLOUR_SETS.light['S6'] = _deriveLight(cols['S6']); COLOUR_SETS.dark['S6'] = _deriveDark(cols['S6']); }
           renderPreview();
         })
         .catch(function(){});  // silent fallback — hardcoded defaults stay
@@ -802,7 +805,27 @@
                 {% endif %}
               </div>
             {% endfor %}
+            {% for s in ['S5', 'S6'] %}
+              {% set col = settings.presets[settings.selected_preset].get(s, '#6aa84f' if s == 'S5' else '#c27ba0') %}
+              <div class="dup-colour-row" style="display: flex; align-items: center; gap: 0.5rem;">
+                <span style="width: 13px; height: 13px; border-radius: 3px; background: {{ col }}; display: inline-block; box-shadow: 0 0 5px {{ col }}88; flex-shrink: 0;"></span>
+                <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary, #333); min-width: 22px;">{{ s }}</span>
+                <span style="font-size: 0.72rem; color: var(--text-dim, #aaa); font-family: monospace;">{{ col }}</span>
+                <span style="font-size: 0.65rem; color: var(--text-dim, #bbb); margin-left: auto;">dup</span>
+              </div>
+            {% endfor %}
           </div>
+          <script>
+            (function() {
+              var rows = document.querySelectorAll('.dup-colour-row');
+              function syncDupRows() {
+                var isDup = document.getElementById('assayLayoutInput') && document.getElementById('assayLayoutInput').value === 'duplicate';
+                rows.forEach(function(r) { r.style.display = isDup ? 'flex' : 'none'; });
+              }
+              document.addEventListener('DOMContentLoaded', syncDupRows);
+              document.addEventListener('assayModeChanged', syncDupRows);
+            })();
+          </script>
         </div>
 
       </div>

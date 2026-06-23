@@ -214,12 +214,11 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
   <!-- Page header — matches NTAWeb index.html -->
   <div class="mb-4">
     <h2 class="text-success mb-1" style="font-size: 1.75rem;">ELISA Processor</h2>
-    <p style="color: var(--text-dim); font-size: 0.85rem; margin: 0;">Configure your assay, enter plate data and download a formatted spreadsheet</p>
   </div>
 
   <!-- ── Assay configuration ──────────────────────────────────────────────── -->
   <div class="card mb-4">
-    <div class="card-header">Assay Configuration</div>
+    <div class="card-header">Assay Setup</div>
     <div class="card-body">
 
       <div class="d-flex gap-3 flex-wrap align-items-end">
@@ -242,7 +241,7 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
         </div>
 
         <div>
-          <label class="form-label">Proteins per plate</label>
+          <label class="form-label">Proteins per plate layout</label>
           <input type="number" class="form-control" id="nProteins"
                  min="1" max="4" value="4" style="width: 80px;">
         </div>
@@ -268,7 +267,7 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
       <div>
         <span>Plate Data</span>
         <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 400; margin-top: 2px; display: flex; align-items: center; gap: 10px;">
-          <span>Each tab = one physical plate run</span>
+          <span>Each tab = one ELISA plate</span>
           <span>
             <span class="elisa-ctrl-dot" style="background: rgba(40,167,69,0.25); border: 1px solid rgba(40,167,69,0.5);"></span>
             A1+B1 positive control
@@ -279,7 +278,7 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
           </span>
         </div>
       </div>
-      <button class="btn btn-outline-secondary btn-sm" onclick="clearCurrentGrid()">Clear grid</button>
+      <button class="btn btn-outline-secondary btn-sm" onclick="clearCurrentGrid()">Clear input</button>
     </div>
     <div class="card-body">
       <div class="elisa-tabs-bar" id="outerTabs"></div>
@@ -294,7 +293,7 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
   <span id="elisa-status"></span>
   <button class="btn btn-outline-success" onclick="previewBlank()"
           title="Download a blank file to check formatting">Test</button>
-  <button class="btn btn-success" onclick="triggerGenerate()">↓ Generate spreadsheet</button>
+  <button class="btn btn-success" onclick="triggerGenerate()">↓ Create spreadsheet</button>
 </div>
 
 <script>

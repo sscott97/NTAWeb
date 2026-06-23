@@ -43,7 +43,10 @@
         <span class="card-chevron" id="chevron-summary-graph-body">▾</span>
         <span>Summary Graph</span>
       </div>
-      <a href="#" id="downloadGraphBtn" class="graph-dl-btn" style="display:none;" download onclick="event.stopPropagation();">↓ PNG</a>
+      <div style="display:flex;align-items:center;gap:0.4rem;" onclick="event.stopPropagation();">
+        <a href="#" id="downloadGraphBtn" class="graph-dl-btn" style="display:none;" download>↓ PNG</a>
+        <button type="button" class="graph-dl-btn" onclick="loadCachedGraph()" title="Reload graph">↺ Refresh</button>
+      </div>
     </div>
     <div id="summary-graph-body" class="card-collapsible">
       <div class="graph-opts-bar">
@@ -89,6 +92,7 @@
         </div>
         <a href="#" id="downloadBoxplotCsvBtn" class="graph-dl-btn" style="display:none;">↓ CSV</a>
         <a href="#" id="downloadBoxplotBtn" class="graph-dl-btn" style="display:none;">↓ PNG</a>
+        <button type="button" class="graph-dl-btn" onclick="loadBoxplotData(currentThreshold)" title="Reload box plot">↺ Refresh</button>
       </div>
     </div>
     <div id="boxplot-body" class="card-collapsible">
@@ -109,6 +113,36 @@
       <div id="boxplotLegend" style="padding:0 1rem 0.25rem;"></div>
       <div style="padding:0.4rem 1rem 0.65rem;font-size:0.70rem;color:var(--text-faint);font-style:italic;border-top:1px solid var(--border);">
         Tukey box plot: box = IQR, line = median, whiskers = 1.5× IQR, dots = outliers. Each point represents a triplicate mean. Boundary values (≤/≥) excluded.
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Flagged Outliers (only shown when error flagging produced results) -->
+  <div id="errorsCardContainer" style="display:none;" class="mb-4">
+    <div class="card">
+      <div class="card-header d-flex align-items-center gap-2" style="cursor:pointer;" onclick="toggleCard('errors-body')">
+        <span class="card-chevron" id="chevron-errors-body">▾</span>
+        <span style="font-weight: 600;">Flagged Outliers</span>
+        <span id="errorsTotalBadge" style="background:#e74c3c;color:#fff;font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:10px;"></span>
+      </div>
+      <div id="errors-body" class="card-collapsible">
+        <div id="errorsTableWrap" style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
+            <thead>
+              <tr style="background:var(--bg-card,#f8f9fa);border-bottom:2px solid var(--border,#dee2e6);">
+                <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Error Type</th>
+                <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Plate</th>
+                <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Section</th>
+                <th style="padding:0.5rem 0.75rem;text-align:left;font-weight:600;">Pseudotype</th>
+                <th style="padding:0.5rem 0.75rem;text-align:left;font-weight:600;">Sample ID</th>
+                <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Dilution point</th>
+                <th style="padding:0.5rem 0.75rem;text-align:center;white-space:nowrap;font-weight:600;">Log₂ Fold Diff</th>
+              </tr>
+            </thead>
+            <tbody id="errorsTableBody"></tbody>
+          </table>
+        </div>
+        <div id="errorsCardFooter" class="card-footer" style="font-size:0.78rem;color:var(--text-dim,#888);"></div>
       </div>
     </div>
   </div>
@@ -895,6 +929,40 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
       }
 
       metricsEl.innerHTML = html;
+
+      if (hasErrors && (data.error_count || 0) > 0) {
+        fetch('/flagged_errors/{{ excel_file_id }}')
+          .then(function(r) { return r.json(); })
+          .then(function(d) {
+            if (d.status !== 'success' || !d.errors || d.errors.length === 0) return;
+            var tbody = document.getElementById('errorsTableBody');
+            d.errors.forEach(function(e) {
+              var isRaw = e.error_type.toLowerCase().indexOf('raw') !== -1;
+              var isPlateau = e.error_type === 'NSC Plateau';
+              var rowBg = isPlateau ? '#fef3e8' : (isRaw ? '#fffbec' : '#fff5f5');
+              var tr = '<tr style="border-bottom:1px solid var(--border,#dee2e6);background:' + rowBg + ';">' +
+                '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + e.error_type + '</td>' +
+                '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + e.plate + '</td>' +
+                '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + e.section + '</td>' +
+                '<td style="padding:0.4rem 0.75rem;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + e.pseudotype + '">' + e.pseudotype + '</td>' +
+                '<td style="padding:0.4rem 0.75rem;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + e.sample_id + '">' + e.sample_id + '</td>' +
+                '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + e.metric + '</td>' +
+                '<td style="padding:0.4rem 0.75rem;text-align:center;font-weight:700;color:#e74c3c;white-space:nowrap;">' + e.log2_fold_diff.toFixed(2) + '</td>' +
+                '</tr>';
+              tbody.insertAdjacentHTML('beforeend', tr);
+            });
+            document.getElementById('errorsTotalBadge').textContent = d.total + ' total';
+            var showing = d.errors.length;
+            var footer = document.getElementById('errorsCardFooter');
+            if (d.total > showing) {
+              footer.textContent = 'Showing top ' + showing + ' of ' + d.total + ' — download results for full Errors sheet';
+            } else {
+              footer.textContent = 'Showing all ' + d.total + ' flagged outlier' + (d.total !== 1 ? 's' : '');
+            }
+            document.getElementById('errorsCardContainer').style.display = '';
+          })
+          .catch(function() {});
+      }
     })
     .catch(function() {
       metricsEl.innerHTML =

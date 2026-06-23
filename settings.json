@@ -5,46 +5,68 @@
             "Q1": "#ff7e79",
             "Q2": "#ffd479",
             "Q3": "#009193",
-            "Q4": "#d783ff"
-        },
-        "Sam Alt": {
-            "Q1": "#008cb4",
-            "Q2": "#77bb41",
-            "Q3": "#ff6251",
-            "Q4": "#fecb3e"
-        },
-        "Different Saturation (works Greyscale)": {
-            "Q1": "#0f7e88",
-            "Q2": "#f35f73",
-            "Q3": "#8dc5e4",
-            "Q4": "#4b2276"
+            "Q4": "#d783ff",
+            "S5": "#6aa84f",
+            "S6": "#c27ba0"
         },
         "Contrasting": {
             "Q1": "#a659a9",
             "Q2": "#59a99b",
             "Q3": "#f0c472",
-            "Q4": "#e02b34"
+            "Q4": "#e02b34",
+            "S5": "#6aa84f",
+            "S6": "#c27ba0"
         },
         "Diverging": {
             "Q1": "#a6611a",
             "Q2": "#dfc27d",
             "Q3": "#80cdc1",
-            "Q4": "#018571"
+            "Q4": "#018571",
+            "S5": "#6aa84f",
+            "S6": "#c27ba0"
         },
         "IBM Colour-blind Safe": {
             "Q1": "#ffb000",
             "Q2": "#fe6100",
             "Q3": "#dc267f",
-            "Q4": "#785ef0"
+            "Q4": "#785ef0",
+            "S5": "#6aa84f",
+            "S6": "#c27ba0"
         },
         "IBM Colour-blind Safe 2": {
             "Q1": "#88ccee",
             "Q2": "#ddcc77",
             "Q3": "#cc6677",
-            "Q4": "#aa4499"
+            "Q4": "#aa4499",
+            "S5": "#6aa84f",
+            "S6": "#c27ba0"
+        },
+        "Colour Blind Safe (6 colour palette)": {
+            "Q1": "#56b4e9",
+            "Q2": "#009e73",
+            "Q3": "#f0e442",
+            "Q4": "#0072b2",
+            "S5": "#d55e00",
+            "S6": "#cc79a7"
+        },
+        "default": {
+            "Q1": "#ff7e79",
+            "Q2": "#ffd479",
+            "Q3": "#009193",
+            "Q4": "#d783ff",
+            "S5": "#6aa84f",
+            "S6": "#c27ba0"
+        },
+        "Tol's Palette": {
+            "Q1": "#4477aa",
+            "Q2": "#ee6677",
+            "Q3": "#228833",
+            "Q4": "#ccbb44",
+            "S5": "#66ccee",
+            "S6": "#aa3377"
         }
     },
-    "selected_preset": "Contrasting",
+    "selected_preset": "Colour Blind Safe (6 colour palette)",
     "quadrants": {
         "Q1": true,
         "Q2": true,

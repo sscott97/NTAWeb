@@ -396,13 +396,15 @@ def process():
     r_script = os.path.join(os.getcwd(), "process_data.R")
     presets = settings.get("presets", {})
     active_preset_name = settings.get("selected_preset", None)
-    default_colours = {"Q1": "#ff7e79", "Q2": "#ffd479", "Q3": "#009193", "Q4": "#d783ff"}
+    default_colours = {"Q1": "#ff7e79", "Q2": "#ffd479", "Q3": "#009193", "Q4": "#d783ff", "S5": "#6aa84f", "S6": "#c27ba0"}
     colours = presets.get(active_preset_name, default_colours)
 
     q1_colour = colours.get("Q1", default_colours["Q1"])
     q2_colour = colours.get("Q2", default_colours["Q2"])
     q3_colour = colours.get("Q3", default_colours["Q3"])
     q4_colour = colours.get("Q4", default_colours["Q4"])
+    s5_colour = colours.get("S5", default_colours["S5"])
+    s6_colour = colours.get("S6", default_colours["S6"])
 
     quadrants = settings.get("quadrants", {"Q1": True, "Q2": True, "Q3": True, "Q4": True})
     q1_flag = str(quadrants.get("Q1", True)).lower()
@@ -428,6 +430,7 @@ def process():
         q1_flag, q2_flag, q3_flag, q4_flag,
         assay_layout,
         "true", "true",   # s5_flag, s6_flag (always on for initial render)
+        s5_colour, s6_colour,
     ]
 
     logger.info("R SCRIPT launching in background for %s", file_id)
@@ -568,6 +571,58 @@ def linear_summary_data(file_id):
         }
         file_info["_summary_cache"] = result
         return jsonify(result)
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route("/flagged_errors/<file_id>")
+def flagged_errors_data(file_id):
+    """JSON API returning top flagged outlier rows from the Errors sheet."""
+    if file_id not in in_memory_files:
+        return jsonify({"status": "error", "message": "File not found"})
+
+    try:
+        file_info = in_memory_files[file_id]
+
+        if "_errors_cache" in file_info:
+            return jsonify(file_info["_errors_cache"])
+
+        file_bytes = file_info["data"]
+        wb = load_workbook(BytesIO(file_bytes), data_only=True)
+
+        if "Errors" not in wb.sheetnames:
+            return jsonify({"status": "success", "errors": [], "total": 0})
+
+        ws = wb["Errors"]
+        sentinel = "No errors detected — all triplicates within acceptable range"
+        rows = []
+        for row in ws.iter_rows(min_row=2, max_row=ws.max_row, values_only=True):
+            if not row[0] or row[0] == sentinel:
+                continue
+            try:
+                fold = float(row[10]) if row[10] is not None else 0.0
+            except (ValueError, TypeError):
+                fold = 0.0
+            rows.append({
+                "error_type":  str(row[0] or ""),
+                "plate":       str(row[1] or ""),
+                "section":     str(row[2] or ""),
+                "pseudotype":  str(row[3] or ""),
+                "sample_id":   str(row[4] or ""),
+                "metric":      str(row[5] or ""),
+                "rep1":        str(row[6] or ""),
+                "rep2":        str(row[7] or ""),
+                "rep3":        str(row[8] or ""),
+                "flagged_reps": str(row[9] or ""),
+                "log2_fold_diff": fold,
+            })
+
+        rows.sort(key=lambda r: r["log2_fold_diff"], reverse=True)
+        total = len(rows)
+        result = {"status": "success", "errors": rows[:10], "total": total}
+        file_info["_errors_cache"] = result
+        return jsonify(result)
+
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
 
@@ -922,7 +977,7 @@ def generate_graphs():
 
     settings = load_settings()
     include_timestamp = settings.get("timestamp_in_filename", True)
-    default_colours = {"Q1": "#ff7e79", "Q2": "#ffd479", "Q3": "#009193", "Q4": "#d783ff"}
+    default_colours = {"Q1": "#ff7e79", "Q2": "#ffd479", "Q3": "#009193", "Q4": "#d783ff", "S5": "#6aa84f", "S6": "#c27ba0"}
 
     graph_preset    = request.form.get("graph_preset", "").strip()
     graph_quadrants = request.form.get("graph_quadrants", "").strip()
@@ -937,6 +992,8 @@ def generate_graphs():
     q2_colour = colours.get("Q2", default_colours["Q2"])
     q3_colour = colours.get("Q3", default_colours["Q3"])
     q4_colour = colours.get("Q4", default_colours["Q4"])
+    s5_colour = colours.get("S5", default_colours["S5"])
+    s6_colour = colours.get("S6", default_colours["S6"])
 
     assay_layout = file_info.get("assay_layout", "triplicate")
     is_duplicate = (assay_layout == "duplicate")
@@ -981,6 +1038,7 @@ def generate_graphs():
                 sec_flags[0], sec_flags[1], sec_flags[2], sec_flags[3],
                 assay_layout,
                 sec_flags[4], sec_flags[5],
+                s5_colour, s6_colour,
             ],
             check=True,
             stdout=subprocess.PIPE,

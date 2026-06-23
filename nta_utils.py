@@ -648,6 +648,7 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
     header_fill  = PatternFill(start_color="C0392B", end_color="C0392B", fill_type="solid")
     warn_fill    = PatternFill(start_color="FFF3CD", end_color="FFF3CD", fill_type="solid")
     nt_fill      = PatternFill(start_color="F5B7B1", end_color="F5B7B1", fill_type="solid")
+    plateau_fill = PatternFill(start_color="FCE5CD", end_color="FCE5CD", fill_type="solid")
     center_align = Alignment(horizontal="center", vertical="center")
     thin_border  = Border(
         left=Side(style="thin"), right=Side(style="thin"),
@@ -771,6 +772,41 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
                 _append_error("NT50 Replicate", sheet_name, sec["name"],
                               pseudotype, sample_id, "NT50", nt50_values, nt50_outliers)
 
+            # NSC plateau check — dilutions 6 & 7 (Excel rows 10 & 11) should not
+            # significantly exceed the NSC (row 12). Flags the dilution row if its
+            # mean across replicates is above NSC mean by more than threshold_log2.
+            nsc_row_vals = [ws[f'{col}12'].value for col in sec["cols"]]
+            nsc_nums = [float(v) for v in nsc_row_vals if v is not None]
+            mean_nsc = sum(nsc_nums) / len(nsc_nums) if nsc_nums else None
+
+            if mean_nsc and mean_nsc > 0:
+                for dil_idx, excel_row in ((5, 10), (6, 11)):  # dilutions 6 and 7
+                    dil_vals = [ws[f'{col}{excel_row}'].value for col in sec["cols"]]
+                    dil_nums = [float(v) for v in dil_vals if v is not None]
+                    if not dil_nums:
+                        continue
+                    mean_dil = sum(dil_nums) / len(dil_nums)
+                    if mean_dil <= mean_nsc:
+                        continue
+                    fold = math.log2(mean_dil / mean_nsc)
+                    if fold <= threshold_log2:
+                        continue
+                    dil_label = dilution_labels[dil_idx] if dil_idx < len(dilution_labels) else f"Row {excel_row}"
+                    display_vals = []
+                    for v in dil_vals:
+                        try:
+                            display_vals.append(round(float(v)))
+                        except (ValueError, TypeError):
+                            display_vals.append("—")
+                    while len(display_vals) < 3:
+                        display_vals.append("")
+                    errors_ws.append([
+                        "NSC Plateau", sheet_name, sec["name"], pseudotype, sample_id,
+                        dil_label, display_vals[0], display_vals[1], display_vals[2],
+                        f"Mean vs NSC ({round(mean_nsc)})", f"{fold:.2f}"
+                    ])
+                    error_count += 1
+
     # Style data rows
     for row in errors_ws.iter_rows(min_row=2, max_row=errors_ws.max_row, min_col=1, max_col=len(headers)):
         error_type = row[0].value
@@ -781,9 +817,11 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
             row[0].fill = warn_fill
         elif error_type in ("NT90 Replicate", "NT50 Replicate"):
             row[0].fill = nt_fill
+        elif error_type == "NSC Plateau":
+            row[0].fill = plateau_fill
 
     if error_count == 0:
-        msg = f"No errors detected — all {rep_label.lower()}s within acceptable range"
+        msg = f"No errors detected — all {rep_label.lower()}s within acceptable range and NSC plateau checks passed"
         errors_ws.append([msg])
         errors_ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=len(headers))
         cell = errors_ws.cell(row=2, column=1)
@@ -885,8 +923,10 @@ DEFAULT_SETTINGS = {
             "Q1": "#ff7e79",
             "Q2": "#ffd479",
             "Q3": "#009193",
-            "Q4": "#d783ff"
-        }
+            "Q4": "#d783ff",
+            "S5": "#6aa84f",
+            "S6": "#c27ba0"
+        },
     },
     "selected_preset": "default",
     "quadrants": {"Q1": True, "Q2": True, "Q3": True, "Q4": True},
@@ -903,6 +943,12 @@ def load_settings():
         for key, value in DEFAULT_SETTINGS.items():
             if key not in settings:
                 settings[key] = value
+        # Migrate: ensure all presets have S5/S6 keys
+        preset_defaults = DEFAULT_SETTINGS["presets"]["default"]
+        for preset in settings.get("presets", {}).values():
+            for k in ("S5", "S6"):
+                if k not in preset:
+                    preset[k] = preset_defaults[k]
     else:
         settings = DEFAULT_SETTINGS.copy()
     _settings_cache = settings

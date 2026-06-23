@@ -188,24 +188,6 @@
             <div class="sgroup">
               <div class="sgroup-title">Sigmoid Curve Fitting</div>
 
-              <div class="srow">
-                <div class="srow-info">
-                  <label for="sigmoid_r2_threshold" class="srow-name">R² Threshold</label>
-                  <div class="srow-desc">Curves below this R² are classified as <em>Outside LOD</em> and excluded from IC50 calculations. Higher values are stricter.</div>
-                </div>
-                <div class="srow-ctrl">
-                  <select name="sigmoid_r2_threshold" id="sigmoid_r2_threshold"
-                          class="form-select form-select-sm" style="min-width: 185px;">
-                    {% set r2_opts = [(0.3,'0.30 — Permissive'),(0.4,'0.40'),(0.5,'0.50 — Default'),(0.6,'0.60'),(0.7,'0.70'),(0.8,'0.80'),(0.9,'0.90 — Strict')] %}
-                    {% for val, label in r2_opts %}
-                    <option value="{{ val }}" {% if (settings.get('sigmoid_r2_threshold',0.5)|float - val|float)|abs < 0.01 %}selected{% endif %}>
-                      {{ label }}
-                    </option>
-                    {% endfor %}
-                  </select>
-                </div>
-              </div>
-
               <div class="srow" style="border-bottom: none;">
                 <div class="srow-info">
                   <label for="lod_censor_include" class="srow-name" style="cursor:pointer;">Include Outside LOD Samples</label>
@@ -328,7 +310,7 @@
           <div class="sgroup">
             <div class="sgroup-title">Create Template Variant</div>
             <p class="srow-desc mb-3">
-              Duplicate the active template with a different dilution series (A5–A12). The source is never modified — the new file is added to the dropdown above.
+              Duplicate the active template with a different dilution series (A5–A12). The original is not changed.
             </p>
 
             <!-- Current dilutions display -->
@@ -456,8 +438,10 @@
                 <div class="scolour-preview-q" id="previewQ2"></div>
                 <div class="scolour-preview-q" id="previewQ3"></div>
                 <div class="scolour-preview-q" id="previewQ4"></div>
+                <div class="scolour-preview-q" id="previewS5"></div>
+                <div class="scolour-preview-q" id="previewS6"></div>
               </div>
-              <!-- Swatches -->
+              <!-- Swatches — triplicate sections (Q1-Q4) -->
               <div class="scolour-row">
                 {% for q in ['Q1','Q2','Q3','Q4'] %}
                 <div class="scolour-item">
@@ -465,6 +449,20 @@
                          title="{{ q }} colour" oninput="onSwatchInput('{{ q }}', this.value)">
                   <div class="scolour-label">{{ q }}</div>
                   <div class="scolour-hex" id="{{ q|lower }}Hex">#______</div>
+                </div>
+                {% endfor %}
+              </div>
+              <!-- Swatches — duplicate extras (S5, S6) -->
+              <div style="font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-dim, #999); margin-top: 0.4rem; margin-bottom: 0.1rem;">
+                Duplicate mode extras
+              </div>
+              <div class="scolour-row">
+                {% for s in ['S5','S6'] %}
+                <div class="scolour-item">
+                  <input type="color" id="{{ s|lower }}Colour" class="scolour-swatch"
+                         title="{{ s }} colour" oninput="onSwatchInput('{{ s }}', this.value)">
+                  <div class="scolour-label">{{ s }}</div>
+                  <div class="scolour-hex" id="{{ s|lower }}Hex">#______</div>
                 </div>
                 {% endfor %}
               </div>
@@ -567,42 +565,25 @@
                 </div>
               </div>
 
-              <!-- Paper -->
-              <div class="stheme-card" id="theme-theme3" onclick="setTheme('theme3')">
-                <div class="stheme-preview" style="background: linear-gradient(rgba(46,107,123,0.06) 1px,transparent 1px),linear-gradient(90deg,rgba(46,107,123,0.06) 1px,transparent 1px),#ede4d3; background-size:10px 10px; position:relative;">
-                  <div style="position:absolute;left:8px;top:0;bottom:0;width:1.5px;background:rgba(178,82,72,0.15);"></div>
-                  <div style="background:rgba(248,241,227,0.95); border:1px solid rgba(120,100,65,0.20); border-radius:4px; padding:0.55rem 0.7rem; margin-bottom:0.45rem; box-shadow:2px 3px 0 -1px #ede4d3,3px 4px 0 -1px rgba(120,100,65,0.15);">
-                    <div style="width:60%; height:7px; background:#2e6b7b; border-radius:3px; margin-bottom:5px;"></div>
-                    <div style="width:80%; height:5px; background:#e6dac2; border-radius:3px; margin-bottom:3px;"></div>
-                    <div style="width:50%; height:5px; background:#e6dac2; border-radius:3px;"></div>
-                  </div>
-                  <div style="display:flex; gap:5px;">
-                    <div style="flex:1; height:20px; background:#2e6b7b; border-radius:3px;"></div>
-                    <div style="flex:1; height:20px; background:rgba(248,241,227,0.95); border:1px solid rgba(120,100,65,0.20); border-radius:3px;"></div>
-                  </div>
+              <!-- Custom slot 1 -->
+              <div class="stheme-card stheme-card--empty" id="theme-custom1"
+                   title="No custom theme saved to this slot yet. Customise a theme using the controls below, then save it here.">
+                <div class="stheme-preview stheme-preview--empty">
+                  <span class="stheme-empty-plus">+</span>
                 </div>
-                <div class="stheme-label" style="background:#f4ece0; color:#2b261e;">
-                  <span>Paper</span>
-                  <span id="theme3-tick" class="stheme-tick" style="color:#2e6b7b;">✓</span>
+                <div class="stheme-label" style="background: var(--bg-raised, #f4f5f7); color: var(--text-dim, #aaa);">
+                  <span>Custom 1</span>
                 </div>
               </div>
 
-              <!-- Dark Paper -->
-              <div class="stheme-card" id="theme-theme4" onclick="setTheme('theme4')">
-                <div class="stheme-preview" style="background: linear-gradient(rgba(106,170,114,0.055) 1px,transparent 1px),linear-gradient(90deg,rgba(106,170,114,0.055) 1px,transparent 1px),#1b1e1a; background-size:10px 10px;">
-                  <div style="background:#232620; border:1px solid rgba(106,170,114,0.12); border-radius:4px; padding:0.55rem 0.7rem; margin-bottom:0.45rem; box-shadow:2px 3px 0 -1px #1b1e1a,3px 4px 0 -1px rgba(106,170,114,0.08);">
-                    <div style="width:60%; height:7px; background:#6aaa72; border-radius:3px; margin-bottom:5px;"></div>
-                    <div style="width:80%; height:5px; background:rgba(213,205,192,0.12); border-radius:3px; margin-bottom:3px;"></div>
-                    <div style="width:50%; height:5px; background:rgba(213,205,192,0.08); border-radius:3px;"></div>
-                  </div>
-                  <div style="display:flex; gap:5px;">
-                    <div style="flex:1; height:20px; background:#6aaa72; border-radius:3px;"></div>
-                    <div style="flex:1; height:20px; background:#232620; border:1px solid rgba(106,170,114,0.12); border-radius:3px;"></div>
-                  </div>
+              <!-- Custom slot 2 -->
+              <div class="stheme-card stheme-card--empty" id="theme-custom2"
+                   title="No custom theme saved to this slot yet. Customise a theme using the controls below, then save it here.">
+                <div class="stheme-preview stheme-preview--empty">
+                  <span class="stheme-empty-plus">+</span>
                 </div>
-                <div class="stheme-label" style="background:#1b1e1a; color:#d5cdc0;">
-                  <span>Dark Paper</span>
-                  <span id="theme4-tick" class="stheme-tick" style="color:#6aaa72;">✓</span>
+                <div class="stheme-label" style="background: var(--bg-raised, #f4f5f7); color: var(--text-dim, #aaa);">
+                  <span>Custom 2</span>
                 </div>
               </div>
 
@@ -613,13 +594,13 @@
           <div class="sgroup" id="customizer">
             <div class="scust-head">
               <div>
-                <div class="smini-label" style="margin-bottom:2px;">CUSTOMIZE — fonts &amp; colours</div>
+                <div class="smini-label" style="margin-bottom:2px;">CUSTOMISE — fonts &amp; colours</div>
                 <p class="srow-desc" style="margin:0; max-width:560px;">
                   Tweak any part of the current theme. Changes apply live and are saved to this browser.
-                  Pick a theme above as a starting point, then adjust below. Use <em>Reset</em> to clear all customizations.
+                  Pick a theme above as a starting point, then adjust below. Use <em>Reset</em> to clear all customisations.
                 </p>
               </div>
-              <button type="button" class="pt-pill" onclick="resetCustomizations()">↺ Reset customizations</button>
+              <button type="button" class="pt-pill" onclick="resetCustomizations()">↺ Reset customisations</button>
             </div>
 
             <!-- Font -->
@@ -877,6 +858,15 @@
 .stheme-preview { padding: 0.8rem; min-height: 88px; }
 .stheme-label   { padding: 0.5rem 0.75rem; display: flex; align-items: center; font-size: 0.82rem; font-weight: 500; }
 .stheme-tick    { margin-left: auto; display: none; font-size: 0.9rem; }
+.stheme-card--empty { cursor: default; opacity: 0.55; }
+.stheme-card--empty:hover { border-color: transparent; }
+.stheme-preview--empty {
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-raised, #f4f5f7);
+  border: 2px dashed var(--border, #dee2e6);
+  min-height: 88px;
+}
+.stheme-empty-plus { font-size: 1.6rem; color: var(--text-dim, #ccc); line-height: 1; }
 
 /* ── Form actions bar ── */
 .sform-actions {
@@ -1002,10 +992,59 @@ document.addEventListener('DOMContentLoaded', function () {
     sessionStorage.removeItem('_settingsPendingToast');
     try { var t = JSON.parse(pending); ntaToast(t.msg, t.type || 'success'); } catch(e) {}
   }
+  // _afterSaveRedirect is handled inside the unsaved-changes guard above
 });
 function _pendingToast(msg, type) {
   sessionStorage.setItem('_settingsPendingToast', JSON.stringify({ msg, type: type || 'success' }));
 }
+
+// ── Unsaved-changes guard ────────────────────────────────────
+(function () {
+  var _dirty      = false;
+  var _pendingUrl = null;
+
+  window._settingsMarkDirty = function () { _dirty = true; };
+
+  document.addEventListener('DOMContentLoaded', function () {
+    // After "save and exit": page reloads to /settings, then we redirect onward
+    var _redir = sessionStorage.getItem('_afterSaveRedirect');
+    if (_redir) { sessionStorage.removeItem('_afterSaveRedirect'); window.location.href = _redir; return; }
+
+    var form = document.getElementById('mainSettingsForm');
+    if (form) {
+      form.addEventListener('change', function () { _dirty = true; });
+      form.addEventListener('submit', function () { _dirty = false; });
+    }
+
+    // Intercept all outbound link clicks when there are unsaved changes
+    document.addEventListener('click', function (e) {
+      if (!_dirty) return;
+      var a = e.target.closest('a[href]');
+      if (!a) return;
+      var href = a.getAttribute('href');
+      if (!href || href.startsWith('#')) return;
+      e.preventDefault();
+      _pendingUrl = a.href;
+      new bootstrap.Modal(document.getElementById('unsavedModal')).show();
+    }, true);
+
+    document.getElementById('unsavedSaveExit').addEventListener('click', function () {
+      if (_pendingUrl) sessionStorage.setItem('_afterSaveRedirect', _pendingUrl);
+      _dirty = false;
+      document.getElementById('mainSettingsForm').submit();
+    });
+
+    document.getElementById('unsavedReturnSettings').addEventListener('click', function () {
+      bootstrap.Modal.getInstance(document.getElementById('unsavedModal')).hide();
+      _pendingUrl = null;
+    });
+
+    document.getElementById('unsavedExitOnly').addEventListener('click', function () {
+      _dirty = false;
+      if (_pendingUrl) window.location.href = _pendingUrl;
+    });
+  });
+})();
 
 // ── Data processing helpers ─────────────────────────────────
 function highlightModeOpt(radio) {
@@ -1017,6 +1056,7 @@ function setDefaultPseudo(n) {
   document.querySelectorAll('#defaultPseudoPills .pt-pill').forEach(btn =>
     btn.classList.toggle('pt-pill--active', parseInt(btn.dataset.n) === n)
   );
+  if (window._settingsMarkDirty) window._settingsMarkDirty();
 }
 function toggleOutlierField(enabled) {
   document.getElementById('outlierThresholdRow').style.display = enabled ? 'block' : 'none';
@@ -1026,21 +1066,23 @@ function toggleOutlierField(enabled) {
 var themeConfig = {
   'green':  { css:'styles.css',        name:'Standard',   accent:'#4a7a9b', glow:'rgba(74,122,155,0.22)',   tick:'green-tick'  },
   'light':  { css:'styles-light.css',  name:'Navy Dark',  accent:'#5ba8cc', glow:'rgba(91,168,204,0.22)',   tick:'light-tick'  },
-  'theme3': { css:'styles-theme3.css', name:'Paper',      accent:'#2e6b7b', glow:'rgba(46,107,123,0.20)',   tick:'theme3-tick' },
-  'theme4': { css:'styles-theme4.css', name:'Dark Paper', accent:'#6aaa72', glow:'rgba(106,170,114,0.22)',  tick:'theme4-tick' }
+  'custom1': { css:null, name:'Custom 1', accent:'var(--teal,#2e9bae)', glow:'rgba(46,155,174,0.22)', tick:null },
+  'custom2': { css:null, name:'Custom 2', accent:'var(--teal,#2e9bae)', glow:'rgba(46,155,174,0.22)', tick:null }
 };
 function setTheme(theme) {
+  var cfg = themeConfig[theme];
+  if (!cfg || !cfg.css) return; // custom slots have no base CSS yet
   localStorage.setItem('nta-theme', theme);
   var link = document.getElementById('theme-stylesheet');
   var base = link.href.replace(/styles[^/]*\.css/, '');
-  // Once the new base stylesheet loads, repopulate the customizer controls so
+  // Once the new base stylesheet loads, repopulate the customiser controls so
   // un-overridden tokens reflect the new theme's values (overrides still win).
   link.onload = function () {
     if (window.refreshCustomizerFromBase) window.refreshCustomizerFromBase();
   };
-  link.href = base + themeConfig[theme].css;
+  link.href = base + cfg.css;
   highlightActiveTheme(theme);
-  ntaToast('Theme changed to <strong>' + themeConfig[theme].name + '</strong>', 'info');
+  ntaToast('Theme changed to <strong>' + cfg.name + '</strong>', 'info');
 }
 function highlightActiveTheme(theme) {
   Object.keys(themeConfig).forEach(function(t) {
@@ -1095,17 +1137,18 @@ function populatePresetDropdown() {
 }
 
 function updateColourInputs(preset) {
-  ['Q1','Q2','Q3','Q4'].forEach(q => {
-    var val = preset[q];
-    document.getElementById(q.toLowerCase() + 'Colour').value = val;
-    document.getElementById(q.toLowerCase() + 'Hex').textContent = val;
-    document.getElementById('preview' + q).style.background = val;
+  ['Q1','Q2','Q3','Q4','S5','S6'].forEach(k => {
+    var defaults = {Q1:'#ff7e79',Q2:'#ffd479',Q3:'#009193',Q4:'#d783ff',S5:'#6aa84f',S6:'#c27ba0'};
+    var val = preset[k] || defaults[k];
+    document.getElementById(k.toLowerCase() + 'Colour').value = val;
+    document.getElementById(k.toLowerCase() + 'Hex').textContent = val;
+    document.getElementById('preview' + k).style.background = val;
   });
 }
 
-function onSwatchInput(q, val) {
-  document.getElementById(q.toLowerCase() + 'Hex').textContent = val;
-  document.getElementById('preview' + q).style.background = val;
+function onSwatchInput(k, val) {
+  document.getElementById(k.toLowerCase() + 'Hex').textContent = val;
+  document.getElementById('preview' + k).style.background = val;
 }
 
 document.getElementById('presetSelect').addEventListener('change', function() {
@@ -1123,7 +1166,9 @@ function savePreset() {
     Q1: document.getElementById('q1Colour').value,
     Q2: document.getElementById('q2Colour').value,
     Q3: document.getElementById('q3Colour').value,
-    Q4: document.getElementById('q4Colour').value
+    Q4: document.getElementById('q4Colour').value,
+    S5: document.getElementById('s5Colour').value,
+    S6: document.getElementById('s6Colour').value
   };
   fetch('/save_preset', {
     method: 'POST',
@@ -1478,14 +1523,14 @@ document.addEventListener('DOMContentLoaded', function () {
   window.refreshCustomizerFromBase = function () { buildTokenGroups(); };
 
   window.resetCustomizations = function () {
-    if (!confirm('Clear all font and colour customizations? The selected base theme stays.')) return;
+    if (!confirm('Clear all font and colour customisations? The selected base theme stays.')) return;
     localStorage.removeItem(OV_KEY);
     localStorage.removeItem('nta-custom-font-stack');
     localStorage.removeItem('nta-custom-font-google');
     ensureGoogleFont('');
     var st = document.getElementById('nta-custom-theme'); if (st) st.textContent = '';
     buildFontSelect(); buildTokenGroups();
-    if (window.ntaToast) ntaToast('Customizations reset.', 'info');
+    if (window.ntaToast) ntaToast('Customisations reset.', 'info');
   };
 
   document.addEventListener('DOMContentLoaded', function () {
@@ -1495,5 +1540,24 @@ document.addEventListener('DOMContentLoaded', function () {
 
 })();
 </script>
+
+<!-- ── Unsaved-changes modal ── -->
+<div class="modal fade" id="unsavedModal" tabindex="-1" aria-labelledby="unsavedModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered" style="max-width: 420px;">
+    <div class="modal-content" style="border-radius: 10px; border: 1px solid var(--border, #dee2e6);">
+      <div class="modal-body" style="padding: 1.5rem 1.5rem 0.75rem;">
+        <div style="font-size: 1rem; font-weight: 700; margin-bottom: 0.5rem;" id="unsavedModalLabel">Unsaved Changes</div>
+        <p style="font-size: 0.86rem; color: var(--text-mid, #666); margin: 0;">
+          Would you like to confirm changes made to settings before leaving the page?
+        </p>
+      </div>
+      <div class="modal-footer flex-column gap-2 align-items-stretch" style="padding: 0.75rem 1.5rem 1.25rem; border-top: none;">
+        <button id="unsavedSaveExit" class="btn btn-success w-100" style="font-size: 0.87rem;">Yes, confirm and exit</button>
+        <button id="unsavedReturnSettings" class="btn btn-outline-secondary w-100" style="font-size: 0.87rem;">No, return to settings</button>
+        <button id="unsavedExitOnly" class="btn btn-outline-danger w-100" style="font-size: 0.87rem;">No, exit without saving</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 {% endblock %}
