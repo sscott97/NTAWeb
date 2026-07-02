@@ -108,11 +108,13 @@
            class="graph-dl-btn" download="titre_comparison_interactive.html">↓ HTML</a>
         <a href="{{ url_for('download_comparison', comparison_id=comparison_id, filename='titre_comparison.png') }}"
            class="graph-dl-btn" download="titre_comparison.png">↓ PNG</a>
+        <button type="button" class="graph-dl-btn" onclick="reloadComparisonPlot()" title="Reload plot">↺ Refresh</button>
       </div>
     </div>
     <div id="comparison-plot-body" class="card-collapsible">
       <div style="border-bottom: 1px solid var(--border, #dee2e6); overflow: hidden;">
         <iframe
+          id="comparisonPlotFrame"
           src="{{ url_for('download_comparison', comparison_id=comparison_id, filename='titre_comparison_interactive.html') }}"
           style="width: 100%; height: 650px; border: none; display: block;"
           title="Interactive Titre Comparison Plot">
@@ -294,6 +296,13 @@ function toggleCard(id) {
   var collapsing = !body.classList.contains('collapsed');
   body.classList.toggle('collapsed', collapsing);
   if (chevron) chevron.classList.toggle('collapsed', collapsing);
+}
+
+function reloadComparisonPlot() {
+  var frame = document.getElementById('comparisonPlotFrame');
+  if (!frame) return;
+  var base = frame.src.split('?')[0];
+  frame.src = base + '?t=' + Date.now();
 }
 
 sessionStorage.setItem('last_comparison_id', '{{ comparison_id }}');

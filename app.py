@@ -235,11 +235,15 @@ def _run_r_in_background(file_id, excel_path, output_plot_path, r_cmd):
 
             plate_dir = os.path.dirname(output_plot_path)
             _plates_embedded = 0
+            plate_plots = {}
             for sheet_name in wb.sheetnames:
                 if not sheet_name.startswith("Plate"):
                     continue
                 plate_png = os.path.join(plate_dir, f"{sheet_name}.png")
                 if os.path.exists(plate_png):
+                    # Store PNG bytes for in-browser viewing
+                    with open(plate_png, "rb") as _f:
+                        plate_plots[sheet_name] = _f.read()
                     ws_plate = wb[sheet_name]
                     temp_png = os.path.join(plate_dir, f"temp_{sheet_name}.png")
                     PILImage.open(plate_png).save(temp_png, "PNG")
@@ -253,6 +257,7 @@ def _run_r_in_background(file_id, excel_path, output_plot_path, r_cmd):
             wb.save(out)
             file_info["data"] = out.getvalue()
             file_info["summary_plot"] = summary_plot_bytes
+            file_info["plate_plots"] = plate_plots
             file_info["plots_ready"] = True
             logger.info("PLOTS    stored for %s", file_id)
     except Exception:
@@ -559,15 +564,42 @@ def linear_summary_data(file_id):
         # Count flagged errors (if Errors sheet exists)
         error_count, has_errors_sheet = count_errors_from_workbook(file_bytes)
 
+        # Count titre discrepancies (entries where ≥1 replicate is outside the dilution range)
+        disc_nt50 = 0
+        disc_nt90 = 0
+        try:
+            for threshold, attr in [(50, "nt50"), (90, "nt90")]:
+                bp_key = str(threshold)
+                bp_cache = file_info.get("boxplot_cache", {})
+                if bp_key in bp_cache:
+                    raw_grouped = bp_cache[bp_key]["data"]
+                else:
+                    raw_grouped = _compute_boxplot_data(file_bytes, threshold, assay_mode=assay_layout)
+                    file_info.setdefault("boxplot_cache", {})[bp_key] = {
+                        "titre_label": f"NT{threshold}",
+                        "data": raw_grouped,
+                    }
+                count = sum(1 for entries in raw_grouped.values() for e in entries
+                           if e.get("has_boundary") and e.get("nt") is not None)
+                if threshold == 50:
+                    disc_nt50 = count
+                else:
+                    disc_nt90 = count
+        except Exception:
+            pass
+
         result = {
             "status": "success",
             "num_plates": num_plates,
             "num_pseudotypes": len(pseudotypes),
+            "pseudotype_list": sorted(pseudotypes),
             "num_samples": num_quadrants,
             "num_labelled": num_labelled,
             "label_status": label_status,
             "error_count": error_count,
             "error_flagging_enabled": has_errors_sheet,
+            "disc_nt50": disc_nt50,
+            "disc_nt90": disc_nt90,
         }
         file_info["_summary_cache"] = result
         return jsonify(result)
@@ -625,6 +657,72 @@ def flagged_errors_data(file_id):
 
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route("/titre_discrepancies/<file_id>")
+def titre_discrepancies(file_id):
+    """JSON API returning titre discrepancies — entries where ≥1 replicate falls outside
+    the tested dilution range (≤A5 or ≥A11), grouped by NT50 and NT90."""
+    if file_id not in in_memory_files:
+        return jsonify({"status": "error", "message": "File not found"})
+    try:
+        file_info = in_memory_files[file_id]
+        if "_discrepancies_cache" in file_info:
+            return jsonify(file_info["_discrepancies_cache"])
+
+        file_bytes = file_info["data"]
+        assay_layout = file_info.get("assay_layout", "triplicate")
+
+        def _fmt(val):
+            if val is None:
+                return "?"
+            return str(int(round(val)))
+
+        result = {"status": "success", "nt50": [], "nt90": []}
+
+        for threshold, key in [(90, "nt90"), (50, "nt50")]:
+            bp_key = str(threshold)
+            bp_cache = file_info.get("boxplot_cache", {})
+            if bp_key in bp_cache:
+                raw_grouped = bp_cache[bp_key]["data"]
+            else:
+                raw_grouped = _compute_boxplot_data(file_bytes, threshold, assay_mode=assay_layout)
+                file_info.setdefault("boxplot_cache", {})[bp_key] = {
+                    "titre_label": f"NT{threshold}",
+                    "data": raw_grouped,
+                }
+
+            for pseudotype, entries in raw_grouped.items():
+                for e in entries:
+                    if not (e.get("has_boundary") and e.get("nt") is not None):
+                        continue
+                    rep_nts   = e.get("rep_nts", [])
+                    rep_flags = e.get("rep_boundary_flags", [])
+                    dil_low   = e.get("boundary_low")
+                    dil_high  = e.get("boundary_high")
+
+                    reps = []
+                    for nt, flag in zip(rep_nts, rep_flags):
+                        if flag == "low":
+                            reps.append({"display": f"≤{_fmt(dil_low)}", "is_boundary": True})
+                        elif flag == "high":
+                            reps.append({"display": f"≥{_fmt(dil_high)}", "is_boundary": True})
+                        else:
+                            reps.append({"display": _fmt(nt), "is_boundary": False})
+
+                    mean_val = e.get("nt")
+                    result[key].append({
+                        "pseudotype": pseudotype,
+                        "sample":     e["sample"],
+                        "plate":      e["plate"],
+                        "reps":       reps,
+                        "mean":       _fmt(mean_val) if mean_val is not None else None,
+                    })
+
+        file_info["_discrepancies_cache"] = result
+        return jsonify(result)
+    except Exception as ex:
+        return jsonify({"status": "error", "message": str(ex)})
 
 
 def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
@@ -1075,7 +1173,11 @@ def plots_ready(file_id):
     info = in_memory_files.get(file_id)
     if not info:
         return jsonify({"ready": False, "missing": True})
-    return jsonify({"ready": bool(info.get("plots_ready"))})
+    plates = []
+    if info.get("plots_ready"):
+        raw = info.get("plate_plots", {}).keys()
+        plates = sorted(raw, key=lambda s: int(s[5:]) if s[5:].isdigit() else 0)
+    return jsonify({"ready": bool(info.get("plots_ready")), "plates": plates})
 
 
 @app.route("/summary_plot/<file_id>")
@@ -1089,6 +1191,19 @@ def summary_plot(file_id):
     if not plot_bytes:
         return "", 404
     return send_file(BytesIO(plot_bytes), mimetype="image/png")
+
+
+@app.route("/plate_plot/<file_id>/<plate_name>")
+def plate_plot(file_id, plate_name):
+    if file_id not in in_memory_files:
+        return "", 404
+    info = in_memory_files[file_id]
+    if not info.get("plots_ready"):
+        return "", 202
+    png_bytes = info.get("plate_plots", {}).get(plate_name)
+    if not png_bytes:
+        return "", 404
+    return send_file(BytesIO(png_bytes), mimetype="image/png")
 
 
 @app.route("/save_quadrants", methods=["POST"])
@@ -1605,11 +1720,12 @@ def _run_comparison(excel_file_id, fitting_id):
         cmp_settings = load_settings()
         disagreement_threshold = str(cmp_settings.get("comparison_disagreement_threshold", 1.0))
         assay_layout = excel_info.get("assay_layout", "triplicate")
+        include_lod = "TRUE" if cmp_settings.get("lod_censor_include", False) else "FALSE"
 
         _proc_start = time.time()
         logger.info("COMPARE  starting compare_titres.R \u2026")
         result = subprocess.run(
-            ["Rscript", r_script, excel_path, ic50_path, output_dir, disagreement_threshold, assay_layout],
+            ["Rscript", r_script, excel_path, ic50_path, output_dir, disagreement_threshold, assay_layout, include_lod],
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

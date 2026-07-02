@@ -80,8 +80,9 @@
           <input type="hidden" name="file_id" value="{{ excel_file_id }}">
           <input type="hidden" name="include_lod" id="refitLodValue" value="false">
         </form>
-        <!-- Download -->
+        <!-- Download / Refresh -->
         <a href="#" id="downloadSigmoidBtn" class="graph-dl-btn" style="display:none;" download="sigmoid_curves.png">↓ PNG</a>
+        <button type="button" class="graph-dl-btn" onclick="generateSigmoidGraph()" title="Reload graph">↺ Refresh</button>
       </div>
     </div>
 
@@ -543,9 +544,10 @@ fetch("{{ url_for('download_sigmoid', fitting_id=fitting_id, filename=ic50_filen
         if (upperVal !== null)           upperValues.push(upperVal);
       } else if (quality === 'Poor Fit') {
         poorFit++;
-      } else if (quality === 'Outside LOD') {
-        if (lodFlag === '<Lower LOD') lodLow++;
-        else lodHigh++;
+      } else if (quality === 'Below LOD') {
+        lodLow++;
+      } else if (quality === 'Above LOD') {
+        lodHigh++;
       }
     });
 

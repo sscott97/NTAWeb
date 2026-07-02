@@ -35,7 +35,7 @@ ic50_data <- read_csv(ic50_csv, show_col_types = FALSE)
 allowed_quality <- c()
 if (show_good)     allowed_quality <- c(allowed_quality, "Good")
 if (show_unstable) allowed_quality <- c(allowed_quality, "Unstable")
-if (show_lod)      allowed_quality <- c(allowed_quality, "Outside LOD")
+if (show_lod)      allowed_quality <- c(allowed_quality, "Below LOD", "Above LOD")
 if (show_poor_fit) allowed_quality <- c(allowed_quality, "Poor Fit")
 if (length(allowed_quality) == 0) stop("No quality selected")
 
@@ -46,7 +46,7 @@ if (nrow(ic50_filtered) == 0) stop("No samples match the selected quality filter
 # LOD_Flag values: "<Lower LOD" (green) or ">Upper LOD" (orange)
 ic50_filtered <- ic50_filtered %>%
   mutate(Color_Group = case_when(
-    Quality == "Outside LOD" & !is.na(LOD_Flag) ~ LOD_Flag,
+    Quality %in% c("Below LOD", "Above LOD") & !is.na(LOD_Flag) ~ LOD_Flag,
     TRUE ~ Quality
   ))
 
@@ -101,7 +101,7 @@ plot_h <- max(nrow_facets * 3.5 + 1.2, 6)
 
 # LOD boundary vlines — one dashed line per censored sample, coloured by direction
 lod_vlines <- ic50_filtered %>%
-  filter(Quality == "Outside LOD", !is.na(IC50)) %>%
+  filter(Quality %in% c("Below LOD", "Above LOD"), !is.na(IC50)) %>%
   mutate(Facet_Label = paste0(Virus, "\n", Sample, "\n(", Plate, " ", Quadrant, ")"))
 
 # Apply the same ordered factor levels if they've been established

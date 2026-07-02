@@ -41,17 +41,22 @@
     <div class="card-header d-flex align-items-center justify-content-between" style="cursor:pointer;" onclick="toggleCard('summary-graph-body')">
       <div class="d-flex align-items-center gap-2">
         <span class="card-chevron" id="chevron-summary-graph-body">▾</span>
-        <span>Summary Graph</span>
+        <span>Graphs</span>
       </div>
       <div style="display:flex;align-items:center;gap:0.4rem;" onclick="event.stopPropagation();">
         <a href="#" id="downloadGraphBtn" class="graph-dl-btn" style="display:none;" download>↓ PNG</a>
-        <button type="button" class="graph-dl-btn" onclick="loadCachedGraph()" title="Reload graph">↺ Refresh</button>
+        <button type="button" class="graph-dl-btn" onclick="refreshCurrentGraph()" title="Reload graph">↺ Refresh</button>
       </div>
     </div>
     <div id="summary-graph-body" class="card-collapsible">
       <div class="graph-opts-bar">
-        <span class="opts-lbl">Preset</span>
-        <div style="position:relative;">
+        <span class="opts-lbl">View</span>
+        <div id="graphViewPills" style="display:inline-flex;gap:0.25rem;">
+          <div id="gpill-summary" class="opt-pill on" onclick="switchGraphView('summary')">Summary</div>
+        </div>
+        <div class="opts-sep" id="graphViewSep"></div>
+        <span class="opts-lbl" id="graphPresetLbl">Preset</span>
+        <div style="position:relative;" id="graphPresetGroup">
           <input type="hidden" id="selectPreset" value="">
           <div id="customPresetTrigger" class="opt-pill opt-pill--wide" onclick="togglePresetDropdown()">
             <div id="triggerSwatches" style="display:flex;gap:2px;flex-shrink:0;"></div>
@@ -60,8 +65,8 @@
           </div>
           <div id="customPresetList" class="opts-dropdown"></div>
         </div>
-        <div class="opts-sep"></div>
-        <span class="opts-lbl">Sections</span>
+        <div class="opts-sep" id="graphPresetSep"></div>
+        <span class="opts-lbl" id="graphSectionLbl">Sections</span>
         <div id="graphSectionPills"></div>
       </div>
       <div id="graphDisplayArea" class="graph-area">
@@ -85,9 +90,9 @@
         <div style="display:flex;align-items:center;gap:0.35rem;font-size:0.72rem;color:var(--text-dim);">
           <span>Boundary</span>
           <label style="position:relative;display:inline-block;width:30px;height:17px;cursor:pointer;" title="Include values outside detection range (≤A5 or ≥A11) substituted with the limit dilution">
-            <input type="checkbox" id="boundaryToggle" style="opacity:0;width:0;height:0;" onchange="onBoundaryToggle()">
-            <span id="bTrack" style="position:absolute;inset:0;border-radius:9px;background:#bbb;transition:background 0.18s;pointer-events:none;"></span>
-            <span id="bThumb" style="position:absolute;top:2.5px;left:2.5px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left 0.18s;pointer-events:none;"></span>
+            <input type="checkbox" id="boundaryToggle" style="opacity:0;width:0;height:0;" onchange="onBoundaryToggle()" checked>
+            <span id="bTrack" style="position:absolute;inset:0;border-radius:9px;background:var(--accent,#28a745);transition:background 0.18s;pointer-events:none;"></span>
+            <span id="bThumb" style="position:absolute;top:2.5px;left:15.5px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left 0.18s;pointer-events:none;"></span>
           </label>
         </div>
         <a href="#" id="downloadBoxplotCsvBtn" class="graph-dl-btn" style="display:none;">↓ CSV</a>
@@ -147,11 +152,29 @@
     </div>
   </div>
 
+  <!-- Titre Discrepancies -->
+  <div class="card mb-4">
+    <div class="card-header d-flex align-items-center justify-content-between" style="cursor:pointer;" onclick="toggleCard('discrepancies-body')">
+      <div class="d-flex align-items-center gap-2">
+        <span class="card-chevron collapsed" id="chevron-discrepancies-body">▾</span>
+        <span style="font-weight:600;">Titre Discrepancies</span>
+        <span id="disc-badge-nt50" style="background:#e67e22;color:#fff;font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:10px;display:none;"></span>
+        <span id="disc-badge-nt90" style="background:#e67e22;color:#fff;font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:10px;display:none;"></span>
+      </div>
+    </div>
+    <div id="discrepancies-body" class="card-collapsible collapsed">
+      <div id="discrepanciesContent" style="padding:1rem 1.25rem;">
+        <div class="spinner-border spinner-border-sm text-success" role="status"></div>
+        <span style="font-size:0.85rem;color:var(--text-dim);margin-left:0.5rem;">Loading…</span>
+      </div>
+    </div>
+  </div>
+
   <!-- Method -->
   <div class="card mb-4">
     <div class="card-header d-flex align-items-center gap-2" style="cursor:pointer;" onclick="toggleCard('method-body')">
       <span class="card-chevron collapsed" id="chevron-method-body">▾</span>
-      <span style="font-weight: 600;">Method</span>
+      <span style="font-weight: 600;">Methods</span>
     </div>
     <div id="method-body" class="card-collapsible collapsed">
     <div class="card-body" style="font-size: 0.9rem; color: var(--text-mid, #444); line-height: 1.75;">
@@ -166,38 +189,15 @@
 
     
       <p style="margin-bottom: 0.6rem;">
-        8x12 data chunks are extracted from the uploaded CSV file and fit to a template sequentially. Sample IDs and pseudotype labels are appended based on the Number of Pseudotypes logic. Formulas within the excel template sheet calculate neutralising titres for each replicate and calculate the mean. Calculations adjust based on the dilution series in the chosen template. During processing ggplot on R is used to graph the dilution curves for each plate, as well as a summary graph of all plates, and the output is pasted in to the final processed excel file. 
+        8x12 data chunks are extracted from the uploaded CSV file and fit to a template sequentially. Sample IDs and pseudotype labels are appended based on the Number of Pseudotypes logic. Formulas within the excel template sheet calculate neutralising titres for each replicate and calculate the mean. Calculations adjust based on the dilution series in the chosen template. During processing, the R package ggplot2 is used to graph the dilution curves for each plate, as well as a summary graph of all plates, and the output is pasted in to the final processed excel file. 
       </p>
-
-      <p style="margin-bottom: 0.8rem; font-weight: 600; color: var(--text-primary, #222);">
-        Titre estimation
-      </p>
-
-      <p style="margin-bottom: 0.6rem;">
-        Titres are initially estimated based on a 50% or 90% reduction of the NSC replicate:
-      </p>
-
-      <div style="
-        background: var(--bg-raised, #f5f0e4);
-        border: 1px solid var(--border, #dee2e6);
-        border-radius: var(--radius, 4px);
-        padding: 1rem 1.25rem;
-        margin: 0.75rem 0 1rem 0;
-        font-family: 'JetBrains Mono', 'Courier New', monospace;
-        font-size: 0.82rem;
-        line-height: 1.9;
-        color: var(--text-primary, #333);
-      ">
-        <div>Target<sub>NT50</sub> = luminescence(cps)<sub>NSC</sub> × 0.50</div>
-        <div>Target<sub>NT90</sub> = luminescence(cps)<sub>NSC</sub> × 0.10</div>
-      </div>
 
       <p style="margin-bottom: 0.8rem; font-weight: 600; color: var(--text-primary, #222);">
         Linear Interpolation
       </p>
 
       <p style="margin-bottom: 0.6rem;">
-        The estimated titre is then matched with its two adjacent dilution points from the assay and linear interpolation is performed to between the two points to calculate the neutralising titre:
+        Linear interpolation is performed by formulas inside the excel template. A NT50% and NT90% is calculated per replicate and the mean is recorded. The formula is:
       </p>
 
       <div style="
@@ -210,13 +210,12 @@
         font-size: 0.82rem;
         line-height: 1.9;
         color: var(--text-primary, #333);
-        text-align: center;
       ">
-        <div>NT = x<sub>i</sub> + (Target − y<sub>i</sub>) / (y<sub>i+1</sub> − y<sub>i</sub>) × (x<sub>i+1</sub> − x<sub>i</sub>)</div>
+        =(X-@INDEX(D1:D8, Y))/(@INDEX(D1:D8, Y+1)-@INDEX(D1:D8,Y))*(@INDEX(A5:A12, Y+1)-@INDEX(S1:S8, Y))+@INDEX(S1:S8, Y)
       </div>
 
       <p style="margin-bottom: 0.6rem;">
-        where <em>x<sub>i</sub></em> and <em>x<sub>i+1</sub></em> are the serum dilution factors at the two adjacent dilution points, and <em>y<sub>i</sub></em> and <em>y<sub>i+1</sub></em> are the corresponding luminescence values. Titres outside of the bounds of the dilution series (A5 and A12 on the excel template sheet) are recorded as &lt;A5 or &gt;A12.
+        Where, X = NT factor (50/90%), NSC replicate divided by 0.1/0.5 to give an estimate of NT90%/50%, D1:D8 = values down the dilution series, Y = Match factor (finds the nearest value <strong>below</strong> the estimated titre in the dilution series), Y+1 = Match factor (finds the nearest value <strong>above</strong> the estimated titre in the dilution series), S1:S8 = Dilution series.
       </p>
 
       <p style="margin-bottom: 0.8rem; font-weight: 600; color: var(--text-primary, #222);">
@@ -225,14 +224,6 @@
 
       <p style="margin-bottom: 0.6rem;">
         The 50% and 90% neutralising titre for each replicate is calculated and the mean of the triplicate is copied to the Data Summary page of the processed excel file.
-      </p>
-
-      <p style="margin-bottom: 0.8rem; font-weight: 600; color: var(--text-primary, #222);">
-        Box Plot
-      </p>
-
-      <p style="margin-bottom: 0;">
-        Neutralising titres are compared for each pseudotype in a Tukey box plot (log<sub>10</sub>scale). Boxes span the interquartile range (Q1–Q3), the horizontal line is the median and whiskers reach the furthest data point within 1.5× IQR of the box. Points beyond the whiskers are plotted individually as outliers. All averaged titres are overlaid for transparency.
       </p>
 
     </div>
@@ -386,12 +377,15 @@ var SECTION_KEYS = (ASSAY_MODE === 'duplicate')
   ? ['S1','S2','S3','S4','S5','S6']
   : ['Q1','Q2','Q3','Q4'];
 
+var currentGraphView = 'summary';  // 'summary' or plate name e.g. 'Plate1'
+var availablePlates  = [];
+
 var graphQState   = {};
 var boxplotQState = {};
 SECTION_KEYS.forEach(function(k) { graphQState[k] = true; boxplotQState[k] = true; });
 
 var currentThreshold = 50;
-var boxplotBoundary  = false;
+var boxplotBoundary  = true;
 var currentPresetColours = { Q1:'#ff7e79', Q2:'#ffd479', Q3:'#009193', Q4:'#d783ff' };
 var boxplotCanvas = null;
 
@@ -526,6 +520,94 @@ document.addEventListener('click', function(e) {
   var l = document.getElementById('customPresetList');
   if (t && !t.contains(e.target) && l && !l.contains(e.target)) l.style.display = 'none';
 });
+
+/* ═══════════════════════════════════════════════════════
+   GRAPH VIEW SELECTOR
+   ═══════════════════════════════════════════════════════ */
+function buildPlatePills(plates) {
+  availablePlates = plates;
+  var wrap = document.getElementById('graphViewPills');
+  if (!wrap) return;
+  // Remove any existing plate pills (keep summary pill)
+  var existing = wrap.querySelectorAll('.gpill-plate');
+  existing.forEach(function(el) { el.remove(); });
+
+  plates.forEach(function(plateName) {
+    var pill = document.createElement('div');
+    pill.id = 'gpill-' + plateName;
+    pill.className = 'opt-pill gpill-plate';
+    pill.textContent = plateName;
+    pill.onclick = (function(p) { return function() { switchGraphView(p); }; })(plateName);
+    wrap.appendChild(pill);
+  });
+}
+
+function switchGraphView(view) {
+  currentGraphView = view;
+  var isSummary = (view === 'summary');
+
+  // Update view pill active states
+  var summaryPill = document.getElementById('gpill-summary');
+  if (summaryPill) summaryPill.classList.toggle('on', isSummary);
+  availablePlates.forEach(function(p) {
+    var pill = document.getElementById('gpill-' + p);
+    if (pill) pill.classList.toggle('on', view === p);
+  });
+
+  // Show/hide preset + section controls (only relevant for summary)
+  ['graphViewSep','graphPresetLbl','graphPresetGroup','graphPresetSep','graphSectionLbl','graphSectionPills'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = isSummary ? '' : 'none';
+  });
+
+  if (isSummary) {
+    loadCachedGraph();
+  } else {
+    loadPlatePlot(view);
+  }
+}
+
+function refreshCurrentGraph() {
+  if (currentGraphView === 'summary') {
+    loadCachedGraph();
+  } else {
+    loadPlatePlot(currentGraphView);
+  }
+}
+
+function loadPlatePlot(plateName) {
+  var area  = document.getElementById('graphDisplayArea');
+  var dlBtn = document.getElementById('downloadGraphBtn');
+  area.innerHTML = '<div style="padding:2rem;"><div class="spinner-border spinner-border-sm text-success" role="status"></div><span style="font-size:0.82rem;color:var(--text-dim);margin-left:0.5rem;">Loading ' + plateName + '…</span></div>';
+  area.style.display = 'flex';
+  dlBtn.style.display = 'none';
+
+  function _poll(retries) {
+    fetch('/plate_plot/{{ excel_file_id }}/' + plateName)
+      .then(function(r) {
+        if (r.status === 202 && retries > 0) {
+          setTimeout(function() { _poll(retries - 1); }, 4000);
+        } else if (r.ok) {
+          return r.blob().then(function(blob) {
+            var url = URL.createObjectURL(blob);
+            area.innerHTML = '<img src="' + url + '" style="max-width:100%;display:block;" alt="' + plateName + ' graph">';
+            area.style.display = 'block';
+            dlBtn.href = url;
+            dlBtn.download = '{{ filename }}'.replace('.xlsx', '_' + plateName + '.png');
+            dlBtn.style.display = 'inline-flex';
+          });
+        } else {
+          area.innerHTML = '<div style="padding:1.5rem;color:var(--text-dim);font-size:0.82rem;">' + plateName + ' graph unavailable.</div>';
+          area.style.display = 'flex';
+        }
+      })
+      .catch(function() {
+        area.innerHTML = '<div style="padding:1.5rem;color:var(--text-dim);font-size:0.82rem;">Failed to load ' + plateName + '.</div>';
+        area.style.display = 'flex';
+      });
+  }
+  _poll(15);
+}
 
 /* ═══════════════════════════════════════════════════════
    SUMMARY GRAPH
@@ -904,10 +986,18 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
           '<div style="font-size:2.5rem;color:' + pc1 + ';font-weight:700;line-height:1;">' + data.num_plates + '</div>' +
           '<div style="color:var(--text-mid,#666);font-size:0.85rem;font-weight:600;margin-top:0.5rem;">Plates</div>' +
         '</div>' +
-        '<div class="' + colClass + ' text-center">' +
-          '<div style="font-size:2.5rem;color:' + pc2 + ';font-weight:700;line-height:1;">' + data.num_pseudotypes + '</div>' +
-          '<div style="color:var(--text-mid,#666);font-size:0.85rem;font-weight:600;margin-top:0.5rem;">Pseudotypes</div>' +
-        '</div>' +
+        (function() {
+          var ptList = data.pseudotype_list || [];
+          var MAX_PT = 4;
+          var ptDisplay = ptList.length > 0
+            ? ptList.slice(0, MAX_PT).join(', ') + (ptList.length > MAX_PT ? ', +' + (ptList.length - MAX_PT) + ' more' : '')
+            : '';
+          return '<div class="' + colClass + ' text-center">' +
+            '<div style="font-size:2.5rem;color:' + pc2 + ';font-weight:700;line-height:1;">' + data.num_pseudotypes + '</div>' +
+            '<div style="color:var(--text-mid,#666);font-size:0.85rem;font-weight:600;margin-top:0.5rem;">Pseudotypes</div>' +
+            (ptDisplay ? '<div style="color:var(--text-dim,#888);font-size:0.72rem;font-style:italic;margin-top:0.25rem;word-break:break-word;">' + ptDisplay + '</div>' : '') +
+          '</div>';
+        })()+
         '<div class="' + colClass + ' text-center">' +
           '<div style="font-size:2.5rem;color:' + pc3 + ';font-weight:700;line-height:1;">' + data.num_samples + '</div>' +
           '<div style="color:var(--text-mid,#666);font-size:0.85rem;font-weight:600;margin-top:0.5rem;">Samples</div>' +
@@ -927,6 +1017,23 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
             '<div style="color:' + errColor + ';font-size:0.75rem;font-weight:600;margin-top:0.25rem;">' + errLabel + '</div>' +
           '</div>';
       }
+
+      /* Titre discrepancy counters — secondary row */
+      var nt50Disc = data.disc_nt50 || 0;
+      var nt90Disc = data.disc_nt90 || 0;
+      var c50 = nt50Disc > 0 ? '#e67e22' : '#28a745';
+      var c90 = nt90Disc > 0 ? '#e67e22' : '#28a745';
+      html +=
+        '<div class="col-12" style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border,rgba(120,100,65,0.14));display:flex;justify-content:center;gap:3rem;flex-wrap:wrap;">' +
+          '<div style="text-align:center;">' +
+            '<span style="font-size:1.6rem;font-weight:700;color:' + c50 + ';">' + nt50Disc + '</span>' +
+            '<div style="color:var(--text-mid,#666);font-size:0.78rem;font-weight:600;margin-top:0.2rem;">NT50% Discrepancies</div>' +
+          '</div>' +
+          '<div style="text-align:center;">' +
+            '<span style="font-size:1.6rem;font-weight:700;color:' + c90 + ';">' + nt90Disc + '</span>' +
+            '<div style="color:var(--text-mid,#666);font-size:0.78rem;font-weight:600;margin-top:0.2rem;">NT90% Discrepancies</div>' +
+          '</div>' +
+        '</div>';
 
       metricsEl.innerHTML = html;
 
@@ -982,6 +1089,10 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
           btn.classList.add('btn-success');
           btn.style.pointerEvents = '';
           btn.title = '';
+          // Build plate selector pills now that plots are available
+          if (data.plates && data.plates.length > 0) {
+            buildPlatePills(data.plates);
+          }
         } else if (!data.missing) {
           setTimeout(check, 3000);
         }
@@ -990,6 +1101,88 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
   }
   check();
 })();
+
+/* ═══════════════════════════════════════════════════════
+   TITRE DISCREPANCIES
+   ═══════════════════════════════════════════════════════ */
+(function loadDiscrepancies() {
+  fetch('/titre_discrepancies/{{ excel_file_id }}')
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (data.status !== 'success') throw new Error(data.message || 'Failed');
+      renderDiscrepancies(data);
+    })
+    .catch(function() {
+      document.getElementById('discrepanciesContent').innerHTML =
+        '<span style="color:var(--text-dim);font-size:0.85rem;">Could not load discrepancy data.</span>';
+    });
+})();
+
+function renderDiscrepancySection(label, items) {
+  var html = '<div style="margin-bottom:0.35rem;">' +
+    '<span style="font-size:0.78rem;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.5px;">' + label + '</span>' +
+    '</div>';
+
+  if (items.length === 0) {
+    return html + '<div style="color:var(--text-dim);font-size:0.82rem;font-style:italic;padding:0.25rem 0 0.5rem;">No titre discrepancies</div>';
+  }
+
+  var maxReps = 0;
+  items.forEach(function(it) { if (it.reps.length > maxReps) maxReps = it.reps.length; });
+
+  html += '<div style="overflow-x:auto;">';
+  html += '<table style="width:100%;border-collapse:collapse;font-size:0.82rem;">';
+  html += '<thead><tr style="background:var(--bg-card,#f8f9fa);border-bottom:2px solid var(--border,#dee2e6);">';
+  html += '<th style="padding:0.4rem 0.75rem;text-align:left;font-weight:600;">Pseudotype</th>';
+  html += '<th style="padding:0.4rem 0.75rem;text-align:left;font-weight:600;">Sample</th>';
+  html += '<th style="padding:0.4rem 0.75rem;text-align:left;font-weight:600;white-space:nowrap;">Plate</th>';
+  for (var i = 0; i < maxReps; i++) {
+    html += '<th style="padding:0.4rem 0.75rem;text-align:center;font-weight:600;white-space:nowrap;">Rep ' + (i + 1) + '</th>';
+  }
+  html += '<th style="padding:0.4rem 0.75rem;text-align:center;font-weight:600;white-space:nowrap;">Mean</th>';
+  html += '</tr></thead><tbody>';
+
+  items.forEach(function(it) {
+    html += '<tr style="border-bottom:1px solid var(--border,#dee2e6);">';
+    html += '<td style="padding:0.4rem 0.75rem;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + it.pseudotype + '">' + it.pseudotype + '</td>';
+    html += '<td style="padding:0.4rem 0.75rem;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + it.sample + '">' + it.sample + '</td>';
+    html += '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + it.plate + '</td>';
+    for (var j = 0; j < maxReps; j++) {
+      var rep = it.reps[j];
+      if (rep) {
+        var cellStyle = 'padding:0.4rem 0.75rem;text-align:center;' + (rep.is_boundary ? 'color:#e67e22;font-weight:700;' : '');
+        html += '<td style="' + cellStyle + '">' + rep.display + '</td>';
+      } else {
+        html += '<td style="padding:0.4rem 0.75rem;text-align:center;">—</td>';
+      }
+    }
+    var meanDisplay = it.mean !== null && it.mean !== undefined ? it.mean : '<span style="color:var(--text-dim);">—</span>';
+    html += '<td style="padding:0.4rem 0.75rem;text-align:center;font-weight:600;">' + meanDisplay + '</td>';
+    html += '</tr>';
+  });
+
+  html += '</tbody></table></div>';
+  return html;
+}
+
+function renderDiscrepancies(data) {
+  var html = '';
+  html += renderDiscrepancySection('NT50%', data.nt50);
+  html += '<hr style="border:none;border-top:1px solid var(--border,rgba(120,100,65,0.14));margin:1rem 0;">';
+  html += renderDiscrepancySection('NT90%', data.nt90);
+  document.getElementById('discrepanciesContent').innerHTML = html;
+
+  if (data.nt50.length > 0) {
+    var b50 = document.getElementById('disc-badge-nt50');
+    b50.textContent = data.nt50.length + ' NT50';
+    b50.style.display = '';
+  }
+  if (data.nt90.length > 0) {
+    var b90 = document.getElementById('disc-badge-nt90');
+    b90.textContent = data.nt90.length + ' NT90';
+    b90.style.display = '';
+  }
+}
 
 </script>
 

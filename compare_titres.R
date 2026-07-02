@@ -14,7 +14,7 @@ suppressPackageStartupMessages({
 args <- commandArgs(trailingOnly = TRUE)
 
 if (length(args) < 3) {
-  stop("Usage: Rscript compare_titres.R <excel_file> <ic50_csv> <output_dir> [disagreement_threshold] [assay_mode]")
+  stop("Usage: Rscript compare_titres.R <excel_file> <ic50_csv> <output_dir> [disagreement_threshold] [assay_mode] [include_lod]")
 }
 
 excel_file <- args[1]
@@ -22,6 +22,7 @@ ic50_csv   <- args[2]
 output_dir <- args[3]
 disagreement_threshold <- if (length(args) >= 4 && args[4] != "") as.numeric(args[4]) else 1.0
 assay_mode <- if (length(args) >= 5 && args[5] != "") tolower(args[5]) else "triplicate"
+include_lod <- if (length(args) >= 6) tolower(args[6]) == "true" else FALSE
 
 # Create output directory if needed
 if (!dir.exists(output_dir)) {
@@ -74,6 +75,8 @@ read_cell <- function(sheet_name, cell_ref) {
 
 unlabelled_counter <- 1
 nt50_rows <- list()
+lod_lower_bounds <- c()  # A5 dilution values across plates
+lod_upper_bounds <- c()  # A11 dilution values across plates
 
 for (sheet_name in plate_sheets) {
 
@@ -83,6 +86,8 @@ for (sheet_name in plate_sheets) {
     error = function(e) rep(NA_real_, 8)
   )
   dilutions <- as.numeric(dilutions)
+  lod_lower_bounds <- c(lod_lower_bounds, dilutions[1])  # A5  = lowest dilution
+  lod_upper_bounds <- c(lod_upper_bounds, dilutions[7])  # A11 = highest dilution (A12 is NSC row)
 
   # Read full data block B5:M12 (8 rows x 12 cols)
   raw_block <- tryCatch(
@@ -198,6 +203,9 @@ nt50_data <- bind_rows(nt50_rows) %>%
 
 cat(sprintf("  Extracted %d NT50 values from %d plate(s)\n",
             nrow(nt50_data), length(plate_sheets)))
+
+lod_lower_dil <- min(lod_lower_bounds, na.rm = TRUE)  # A5  — lower LOD boundary
+lod_upper_dil <- max(lod_upper_bounds, na.rm = TRUE)  # A11 — upper LOD boundary
 
 
 # ==============================================================================
@@ -522,6 +530,16 @@ if (nrow(merged_data) > 0) {
       log2_fold_difference,
       disagreement
     )
+
+  # When toggle is OFF, label LOD samples with < / > prefix instead of plain numbers
+  if (!include_lod) {
+    merged_export <- merged_export %>%
+      mutate(`NT50 / IC50 (Curve Fitting)` = case_when(
+        `Sigmoid Quality` == "Below LOD" ~ paste0("<", round(lod_lower_dil)),
+        `Sigmoid Quality` == "Above LOD" ~ paste0(">", round(lod_upper_dil)),
+        TRUE ~ `NT50 / IC50 (Curve Fitting)`
+      ))
+  }
 
   write_csv(stats,          file.path(output_dir, "comparison_stats.csv"))
   write_csv(merged_export,  file.path(output_dir, "merged_titres.csv"))
