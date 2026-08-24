@@ -16,6 +16,7 @@ from openpyxl.drawing.image import Image as XLImage
 from openpyxl.chart import ScatterChart, Reference, Series
 from openpyxl.chart.marker import Marker
 from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.chart.trendline import Trendline
 from openpyxl.drawing.line import LineProperties
 from openpyxl.utils import get_column_letter
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
@@ -2079,7 +2080,6 @@ _ELISA_THIN   = Side(border_style='thin')
 _ELISA_MEDIUM = Side(border_style='medium')
 _ELISA_NONE   = Side(border_style=None)
 _ELISA_CENTER  = Alignment(horizontal='center', vertical='center')
-_ELISA_LEFT    = Alignment(horizontal='left',   vertical='center')
 _ELISA_VCENTER = Alignment(vertical='center')
 
 
@@ -2108,13 +2108,10 @@ _ELISA_ROW_LBLS_UPPER = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
 
 
 def _elisa_populate_sheet(ws, n_proteins, protein_names, date_str, sample_grid,
-                           protein_grids, sera_dilution='1 IN 400', notes=''):
+                           protein_grids, notes='', title=''):
     _elisa_set(ws, 1, 1, 'Date')
     _elisa_set(ws, 1, 2, date_str)
-    _elisa_set(ws, 1, 3, 'ELISA')
-    sera_text = f'SERA DILUTED {sera_dilution.strip()}' if sera_dilution else 'SERA DILUTED'
-    _elisa_set(ws, 1, 4, sera_text, align=_ELISA_LEFT)
-    ws.merge_cells('D1:M1')
+    _elisa_set(ws, 1, 3, title or 'ELISA')
 
     _elisa_set(ws, 2, 1, 'Enter your sample names here (duplicate)')
 
@@ -2346,23 +2343,46 @@ def _elisa_populate_sheet(ws, n_proteins, protein_names, date_str, sample_grid,
         chart_anchor_col = 31 + n_proteins + 1
         anchor_letter    = get_column_letter(chart_anchor_col)
         for i, (a, b) in enumerate(combinations(range(n_proteins), 2)):
+            chart_title = f'{protein_names[a]} vs {protein_names[b]}'
             chart = ScatterChart()
-            chart.title          = f'{protein_names[a]} vs {protein_names[b]}'
+            chart.title          = chart_title
+            chart.title.overlay  = False
             chart.style          = 13
             chart.x_axis.title   = f'{protein_names[a]} (mean absorbance)'
             chart.y_axis.title   = f'{protein_names[b]} (mean absorbance)'
+            chart.x_axis.title.overlay = False
+            chart.y_axis.title.overlay = False
             chart.legend         = None
+
+            chart.x_axis.delete         = False
+            chart.y_axis.delete         = False
+            chart.x_axis.majorGridlines = None
+            chart.y_axis.majorGridlines = None
+            chart.x_axis.scaling.min    = 0
+            chart.x_axis.scaling.max    = 4
+            chart.y_axis.scaling.min    = 0
+            chart.y_axis.scaling.max    = 4
+            chart.x_axis.majorUnit      = 1
+            chart.y_axis.majorUnit      = 1
+            chart.x_axis.number_format  = '0'
+            chart.y_axis.number_format  = '0'
+            chart.x_axis.tickLblPos     = 'nextTo'
+            chart.y_axis.tickLblPos     = 'nextTo'
+            chart.varyColors            = False
 
             xvalues = Reference(ws, min_col=31 + a, min_row=4, max_row=51)
             yvalues = Reference(ws, min_col=31 + b, min_row=4, max_row=51)
-            series  = Series(yvalues, xvalues, title=chart.title)
+            series  = Series(yvalues, xvalues, title=chart_title)
             series.marker               = Marker(symbol='circle', size=6)
+            series.marker.graphicalProperties = GraphicalProperties(solidFill='4A7A9B')
+            series.marker.graphicalProperties.line = LineProperties(noFill=True)
             series.graphicalProperties  = GraphicalProperties(noFill=True)
             series.graphicalProperties.line = LineProperties(noFill=True)
+            series.trendline = Trendline(trendlineType='linear', dispRSqr=True, dispEq=False)
             chart.series.append(series)
-            chart.width  = 15
-            chart.height = 10
-            ws.add_chart(chart, f'{anchor_letter}{3 + i * 22}')
+            chart.width  = 17
+            chart.height = 11
+            ws.add_chart(chart, f'{anchor_letter}{3 + i * 24}')
 
     def _green_white_rule():
         return ColorScaleRule(
@@ -2404,7 +2424,7 @@ def _elisa_populate_sheet(ws, n_proteins, protein_names, date_str, sample_grid,
 
 
 def _elisa_build_workbook(n_proteins, n_plates, protein_names, date_str,
-                           plates_data, sera_dilution='1 IN 400'):
+                           plates_data, title=''):
     wb = Workbook()
     for plate_idx in range(n_plates):
         if plate_idx == 0:
@@ -2421,7 +2441,7 @@ def _elisa_build_workbook(n_proteins, n_plates, protein_names, date_str,
         notes_p = plate.get('notes', '') or ''
 
         _elisa_populate_sheet(ws, n_proteins, protein_names, date_str, sg, pgs,
-                              sera_dilution=sera_dilution, notes=notes_p)
+                              notes=notes_p, title=title)
     return wb
 
 
@@ -2433,8 +2453,7 @@ def _elisa_run_generate(data):
     while len(protein_names) < n_proteins:
         protein_names.append(f'Protein {len(protein_names) + 1}')
 
-    date_str      = data.get('date', '') or ''
-    sera_dilution = data.get('seraDilution', '1 IN 400') or '1 IN 400'
+    date_str = data.get('date', '') or ''
 
     plates_data = list(data.get('plates') or [])
     while len(plates_data) < n_plates:
@@ -2447,7 +2466,100 @@ def _elisa_run_generate(data):
     title = data.get('title', '') or ''
 
     return _elisa_build_workbook(n_proteins, n_plates, protein_names, date_str,
-                                  plates_data, sera_dilution=sera_dilution), date_str, title
+                                  plates_data, title=title), date_str, title
+
+
+def _elisa_extract_labeled_block(ws, corner_label):
+    """Scan a worksheet for an 8x12 block bounded by a header row reading
+    1..12 and, directly below it in the column one to the left, row labels
+    A..H. The cell in that same left column, on the header row, is the
+    block's corner label (e.g. 'Abs' for real data, 'Sample' for a blank
+    placeholder block the instrument also exports). Only a block whose
+    corner label matches `corner_label` (case-insensitive) is returned.
+    """
+    max_row = ws.max_row or 0
+    max_col = ws.max_column or 0
+
+    for r in range(1, max_row + 1):
+        for c in range(2, max_col - 10):
+            match = True
+            for k in range(12):
+                v = ws.cell(row=r, column=c + k).value
+                if v is None:
+                    match = False
+                    break
+                try:
+                    if int(float(str(v).strip())) != k + 1:
+                        match = False
+                        break
+                except (ValueError, TypeError):
+                    match = False
+                    break
+            if not match:
+                continue
+
+            label_col = c - 1
+            rows_ok = True
+            for k in range(8):
+                lbl = ws.cell(row=r + 1 + k, column=label_col).value
+                if lbl is None or str(lbl).strip().upper() != chr(65 + k):
+                    rows_ok = False
+                    break
+            if not rows_ok:
+                continue
+
+            corner = ws.cell(row=r, column=label_col).value
+            if str(corner).strip().lower() != corner_label.lower():
+                continue
+
+            grid = []
+            for k in range(8):
+                row_vals = []
+                for j in range(12):
+                    cell_val = ws.cell(row=r + 1 + k, column=c + j).value
+                    if isinstance(cell_val, float):
+                        cell_val = round(cell_val, 6)
+                    row_vals.append('' if cell_val is None else cell_val)
+                grid.append(row_vals)
+            return grid
+    return None
+
+
+def _elisa_parse_plate_file(file_storage):
+    filename = (file_storage.filename or '').lower()
+    if not (filename.endswith('.xlsx') or filename.endswith('.xlsm')):
+        raise ValueError(
+            'Only .xlsx/.xlsm files are supported. Legacy .xls files must be '
+            'saved as .xlsx and re-uploaded.'
+        )
+    try:
+        wb = load_workbook(BytesIO(file_storage.read()), data_only=True)
+    except Exception as e:
+        raise ValueError(f'Could not read this file as an Excel workbook: {e}')
+
+    for ws in wb.worksheets:
+        grid = _elisa_extract_labeled_block(ws, 'Abs')
+        if grid is not None:
+            return grid
+
+    raise ValueError(
+        "Could not find the 'Abs' plate block (an 8x12 grid bounded by row "
+        "labels A-H and column headers 1-12) in this file."
+    )
+
+
+@app.route('/elisa/parse_plate', methods=['POST'])
+def elisa_parse_plate():
+    try:
+        f = request.files.get('file')
+        if not f:
+            return jsonify({'error': 'No file uploaded'}), 400
+        grid = _elisa_parse_plate_file(f)
+        return jsonify({'grid': grid})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/elisa')
@@ -2463,7 +2575,7 @@ def elisa_generate():
         buf = BytesIO()
         wb.save(buf)
         buf.seek(0)
-        safe_date  = date_str.replace('/', '-').replace(' ', '_') or 'untitled'
+        safe_date  = date_str.replace('/', '-').replace(' ', '_') or 'nodate'
         safe_title = ''.join(c for c in title if c.isalnum() or c in ' _-').strip().replace(' ', '_')
         base       = safe_title if safe_title else 'ELISA_results'
         return send_file(
@@ -2526,10 +2638,11 @@ def elisa_preview():
         while len(pnames) < 3:
             pnames.append(f'Protein {len(pnames) + 1}')
         data['proteinNames'] = pnames[:3]
+        incoming_notes = (data.get('plates') or [{}])[0].get('notes', '')
         data['plates'] = [{
             'sampleGrid':   _PREVIEW_SAMPLE,
             'proteinGrids': [_PREVIEW_PROT1, _PREVIEW_PROT2, _PREVIEW_PROT3],
-            'notes':        data.get('notes', ''),
+            'notes':        incoming_notes,
         }]
         wb, date_str, _ = _elisa_run_generate(data)
         buf = BytesIO()

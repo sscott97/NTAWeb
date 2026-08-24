@@ -112,6 +112,68 @@
   margin-bottom: 0.65rem;
   border-bottom: 1px solid var(--border, rgba(255,255,255,0.08));
 }
+
+/* ── Mode switch pills (same convention as index.html .pt-pill) ── */
+.pt-pill {
+  padding: 0.4rem 0.9rem;
+  border: 1.5px solid var(--border-sharp, rgba(0,0,0,0.13));
+  border-radius: 6px;
+  background: var(--bg-surface, #fff);
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary, #1c2b3a);
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.pt-pill:hover {
+  border-color: var(--teal, #4a7a9b);
+  background: var(--teal-pale, rgba(74,122,155,0.07));
+}
+.pt-pill--active {
+  border-color: var(--teal, #4a7a9b);
+  background: var(--teal-pale, rgba(74,122,155,0.07));
+  box-shadow: 0 0 0 1px var(--teal, #4a7a9b);
+  color: var(--teal-dim, #3a6280);
+}
+
+/* ── Modular mode: well selection & groups ── */
+.pm-grid td[data-well] { cursor: pointer; user-select: none; }
+.pm-well-selecting {
+  outline: 2px dashed var(--teal, #2e9bae);
+  outline-offset: -2px;
+}
+.pm-well-assigned { font-weight: 600; }
+.pm-selection-bar {
+  padding: 0.5rem 0;
+  font-size: 0.85rem;
+}
+.pm-group-form {
+  background: var(--bg-raised, rgba(255,255,255,0.04));
+  border: 1px solid var(--border, rgba(255,255,255,0.08));
+  border-radius: 6px;
+  padding: 1rem;
+}
+.pm-group-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border, rgba(255,255,255,0.08));
+  border-radius: 6px;
+  margin-bottom: 0.4rem;
+  font-size: 0.85rem;
+}
+.pm-group-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  border: 1px solid rgba(0,0,0,0.15);
+}
+.pm-group-row__meta {
+  color: var(--text-dim, #888);
+  font-size: 0.78rem;
+}
 </style>
 
 <div style="max-width: 900px; margin: 0 auto;">
@@ -122,6 +184,12 @@
       <h2 class="text-success mb-1" style="font-size: 1.75rem;">Plate Mapper</h2>
     </div>
     <a href="{{ url_for('plate_mapper_settings') }}" class="btn btn-outline-primary btn-sm" style="margin-top: 0.3rem; font-weight: 600;">Presets →</a>
+  </div>
+
+  <!-- Mode switch -->
+  <div id="pmModeSwitch" class="d-flex gap-2 mb-3" role="group" aria-label="Plate Mapper mode">
+    <button type="button" class="pt-pill pt-pill--active" data-pm-mode="global" onclick="pmSetMode('global')">Standard Mode</button>
+    <button type="button" class="pt-pill" data-pm-mode="modular" onclick="pmSetMode('modular')">Modular Mode</button>
   </div>
 
   <!-- ── Single combined card ───────────────────────────────── -->
@@ -161,6 +229,7 @@
 
       <!-- ════ FORM ══════════════════════════════════════════ -->
       <form id="pmForm">
+      <div id="pmGlobalSection">
 
         <!-- Controls -->
         <div class="pm-section-label">Controls</div>
@@ -239,7 +308,136 @@
         <div class="pm-section-label">Plate Layouts</div>
         <div id="plate_inputs"></div>
 
+      </div>
       </form>
+
+      <!-- ════ MODULAR MODE ══════════════════════════════════ -->
+      <div id="pmModularSection" style="display:none;">
+
+        <div class="pm-section-label">Layout Settings</div>
+        <div class="row g-3 mb-4">
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">Replicates</label>
+            <input type="number" class="form-control form-control-sm" id="pm_modular_replicate_count" value="2" min="1" oninput="pmModularReplicateLayoutChange()" onchange="pmModularReplicateLayoutChange()">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">Layout</label>
+            <select class="form-select form-select-sm" id="pm_modular_layout_mode" onchange="pmModularReplicateLayoutChange()">
+              <option value="vertical">Vertical</option>
+              <option value="horizontal">Horizontal</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">Number of Plates</label>
+            <input type="number" class="form-control form-control-sm" id="pm_modular_plate_count" value="1" min="1" max="10" oninput="pmModularPlateCountChange()" onchange="pmModularPlateCountChange()">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">Plate Label</label>
+            <input type="text" class="form-control form-control-sm" id="pm_modular_plate_label" placeholder="Plate 1" oninput="pmModularPlateLabelChange()">
+          </div>
+        </div>
+        <p style="font-size:0.78rem; color:var(--text-dim,#888); margin-top:-0.5rem; margin-bottom:0;">
+        </p>
+
+        <hr class="my-3">
+
+        <div class="pm-section-label d-flex align-items-center gap-2">
+          <span>Controls</span>
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="pm_modular_controls_enabled" onchange="pmModularControlsToggle()">
+          </div>
+        </div>
+        <div id="pmModularControlsBody" class="mb-4" style="display:none;">
+          <div class="row g-3 mb-2">
+            <div class="col-6 col-md-4">
+              <label class="form-label" style="font-size:0.85rem;">Number of Controls</label>
+              <select class="form-select form-select-sm" id="pm_modular_control_count" onchange="pmModularControlCountChange()">
+                {% for n in range(1, 11) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div id="pmModularControlsList"></div>
+        </div>
+
+        <hr class="my-3">
+
+        <div class="pm-section-label">Sample ID Settings</div>
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">Prefix</label>
+            <input type="text" class="form-control form-control-sm" id="pm_modular_default_prefix" placeholder="Optional" oninput="pmModularDefaultsChange()">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">Suffix</label>
+            <input type="text" class="form-control form-control-sm" id="pm_modular_default_suffix" placeholder="Optional" oninput="pmModularDefaultsChange()">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">ID Length</label>
+            <input type="number" class="form-control form-control-sm" id="pm_modular_default_id_length" min="1" placeholder="e.g. 4" oninput="pmModularDefaultsChange()">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label" style="font-size:0.85rem;">Pad Character</label>
+            <input type="text" class="form-control form-control-sm" id="pm_modular_default_pad_char" maxlength="1" placeholder="0" oninput="pmModularDefaultsChange()">
+          </div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label" style="font-size:0.85rem;">Sample IDs</label>
+          <textarea class="form-control form-control-sm" id="pm_modular_default_text" rows="3" style="font-family:monospace;"
+                    placeholder="Enter your Sample IDs here" oninput="pmModularDefaultsChange()"></textarea>
+        </div>
+
+        <hr class="my-3">
+
+        <div class="pm-section-label">Wells &amp; Groups</div>
+        <p style="font-size:0.8rem; color:var(--text-dim,#888); margin-bottom:0.75rem;">
+          Click a well to select it, click-drag for a rectangular block, or shift-click to select wells between points. A group applies its own prefix/suffix/padding to the
+          sample IDs.
+        </p>
+
+        <div class="pm-selection-bar d-flex align-items-center flex-wrap gap-2">
+          <span id="pmSelectionCount" style="font-weight:600;">0 wells selected</span>
+          <select class="form-select form-select-sm" id="pmAddToGroupSelect" style="max-width:220px;" disabled onchange="pmRenderSelectionHighlight()">
+            <option value="">Add to existing group…</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="pmAddToGroupBtn" onclick="pmAddSelectionToGroup()" disabled>Add</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="pmNewGroupBtn" onclick="pmOpenNewGroupForm()" disabled>New Group from Selection</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="pmClearSelection()">Clear Selection</button>
+        </div>
+
+        <div id="pmGroupForm" class="pm-group-form mb-3" style="display:none;">
+          <input type="hidden" id="pmGroupFormEditingId">
+          <div class="row g-3 mb-3">
+            <div class="col-12 col-md-4">
+              <label class="form-label" style="font-size:0.85rem;">Group Name</label>
+              <input type="text" class="form-control form-control-sm" id="pmGroupFormName" placeholder="e.g. PosCtrl">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label" style="font-size:0.85rem;">Prefix</label>
+              <input type="text" class="form-control form-control-sm" id="pmGroupFormPrefix" placeholder="Optional">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label" style="font-size:0.85rem;">Suffix</label>
+              <input type="text" class="form-control form-control-sm" id="pmGroupFormSuffix" placeholder="Optional">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label" style="font-size:0.85rem;">ID Length</label>
+              <input type="number" class="form-control form-control-sm" id="pmGroupFormIdLength" min="1" placeholder="e.g. 4">
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label" style="font-size:0.85rem;">Pad Character</label>
+              <input type="text" class="form-control form-control-sm" id="pmGroupFormPadChar" maxlength="1" placeholder="0">
+            </div>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-success" onclick="pmSaveGroupForm()">Save Group</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="pmCancelGroupForm()">Cancel</button>
+          </div>
+        </div>
+
+        <div id="pmGroupList"></div>
+
+      </div>
 
     </div>
   </div>
@@ -394,6 +592,7 @@ function pmReadFormData() {
 }
 
 function pmRenderPreview() {
+    if (pmMode === 'modular') { pmRenderModularPreview(); return; }
     pmGridCache = pmReadFormData();
     var n = pmGridCache.length;
     if (pmCurrentPlate >= n) pmCurrentPlate = Math.max(0, n - 1);
@@ -436,6 +635,15 @@ function pmRenderPreview() {
 }
 
 function pmChangePlate(dir) {
+    if (pmMode === 'modular') {
+        var nextM = pmModularCurrentPlate + dir;
+        if (nextM < 0 || nextM >= pmModularPlates.length) return;
+        pmModularCurrentPlate = nextM;
+        pmClearSelection();
+        pmSyncModularPlateFields();
+        pmRenderPreview();
+        return;
+    }
     var next = pmCurrentPlate + dir;
     if (next < 0 || next >= pmGridCache.length) return;
     pmCurrentPlate = next;
@@ -444,20 +652,788 @@ function pmChangePlate(dir) {
 
 // Copy from live grid
 function pmCopyLayout() {
-    if (!pmGridCache.length) return;
-    var rows = pmGridCache[pmCurrentPlate].grid.map(function(row){ return row.join('\t'); });
+    var grid = pmMode === 'modular'
+        ? (pmModularGridCache && pmModularGridCache.grid)
+        : (pmGridCache.length ? pmGridCache[pmCurrentPlate].grid : null);
+    if (!grid) return;
+    var rows = grid.map(function(row){ return row.join('\t'); });
     navigator.clipboard.writeText(rows.join('\n')).then(function() {
         ntaToast('8×12 layout copied to clipboard.', 'success');
     }).catch(function() { ntaToast('Failed to copy.', 'danger'); });
 }
 
 function pmCopyCSV() {
-    if (!pmGridCache.length) return;
-    var grid = pmGridCache[pmCurrentPlate].grid, values = [];
+    var grid = pmMode === 'modular'
+        ? (pmModularGridCache && pmModularGridCache.grid)
+        : (pmGridCache.length ? pmGridCache[pmCurrentPlate].grid : null);
+    if (!grid) return;
+    var values = [];
     for (var c = 0; c < 12; c++) for (var r = 0; r < 8; r++) if (grid[r][c]) values.push(grid[r][c]);
     navigator.clipboard.writeText(values.join(',')).then(function() {
         ntaToast('CSV list copied to clipboard.', 'success');
     }).catch(function() { ntaToast('Failed to copy.', 'danger'); });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MODULAR MODE — well selection, groups, grid logic
+// ═══════════════════════════════════════════════════════════════
+
+var pmMode = 'global';
+
+var PM_GROUP_PALETTE = [
+    '#c8dcff', '#b6f0b2', '#ffd6a5', '#e0c3fc', '#ffb3c6',
+    '#ffe08a', '#a5f3e0', '#d9c2ff', '#ffc9c9', '#c2f0c2'
+];
+var PM_GROUP_TEXT = '#1a2a3a';
+
+function pmNewModularPlate() {
+    return {
+        label: '', groups: [],
+        defaultPrefix: '', defaultSuffix: '', defaultIdLength: 0, defaultPadChar: '0', defaultRawText: '',
+        replicateCount: 2, layoutMode: 'vertical',
+        controlsEnabled: false, controlCount: 3, controls: []
+    };
+}
+
+var pmModularPlates = [ pmNewModularPlate() ];
+var pmModularCurrentPlate = 0;
+var pmModularGridCache = null;
+
+var pmSelection = [];
+var pmDragAnchor = null;
+var pmDragging = false;
+var pmLastClickedWell = null;
+
+function pmSetMode(mode) {
+    pmMode = mode;
+    sessionStorage.setItem('pm_mode', mode);
+    document.querySelectorAll('#pmModeSwitch .pt-pill').forEach(function(b) {
+        b.classList.toggle('pt-pill--active', b.dataset.pmMode === mode);
+    });
+    document.getElementById('pmGlobalSection').style.display = mode === 'global' ? '' : 'none';
+    document.getElementById('pmModularSection').style.display = mode === 'modular' ? '' : 'none';
+    if (mode === 'modular') pmSyncModularPlateFields();
+    pmRenderPreview();
+}
+
+// ── Well id helpers ───────────────────────────────────────────
+var PM_ROWS = 'ABCDEFGH';
+
+function pmWellId(row, col) { return PM_ROWS[row] + (col + 1); }
+
+function pmParseWellId(wellId) {
+    if (!wellId || wellId.length < 2) return null;
+    var rowLetter = wellId.charAt(0).toUpperCase();
+    var colStr = wellId.substring(1);
+    var row = PM_ROWS.indexOf(rowLetter);
+    var col = parseInt(colStr, 10) - 1;
+    if (row < 0 || isNaN(col) || col < 0 || col > 11) return null;
+    return { row: row, col: col };
+}
+
+function pmAllWellsInReadingOrder() {
+    var out = [];
+    for (var c = 0; c < 12; c++) for (var r = 0; r < 8; r++) out.push(pmWellId(r, c));
+    return out;
+}
+
+// ── Group data helpers ────────────────────────────────────────
+function pmCurrentPlateGroups() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    return plate ? plate.groups : [];
+}
+
+function pmGenGroupId() { return 'g_' + Math.random().toString(36).substring(2, 10); }
+
+// ── Controls ─────────────────────────────────────────────────
+function pmCurrentPlateControls() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    return plate ? plate.controls : [];
+}
+
+function pmSyncControlsArrayFor(plate) {
+    var n = Math.min(10, Math.max(1, parseInt(plate.controlCount) || 3));
+    plate.controlCount = n;
+    if (!Array.isArray(plate.controls)) plate.controls = [];
+    while (plate.controls.length < n) plate.controls.push({ label: '', wells: [], autoAssigned: true });
+    if (plate.controls.length > n) plate.controls.length = n;
+    // Legacy/loaded data may predate auto-assignment: a control that already
+    // has wells was placed manually, so preserve it rather than letting the
+    // next auto-recompute silently overwrite prior work.
+    plate.controls.forEach(function(c) {
+        if (c.autoAssigned === undefined) c.autoAssigned = !(c.wells && c.wells.length > 0);
+    });
+}
+
+// ── Auto-placement (mirrors Standard Mode's control-packing algorithm,
+// generalized from 3 fixed controls to however many are configured) ──
+// `preBlocked` is both input (wells a manually-placed control already owns,
+// which auto-placement must skip) and output (mutated as auto wells are
+// claimed, so callers can layer further placement on top if needed).
+function pmAutoPlaceControlsVertical(autoIndices, rep, preBlocked) {
+    var result = {};
+    var row = 0, col = 0;
+    function nextFree() {
+        while (col < 12) {
+            var w = pmWellId(row, col);
+            row++;
+            if (row >= 8) { row = 0; col++; }
+            if (!preBlocked[w]) return w;
+        }
+        return null;
+    }
+    autoIndices.forEach(function(idx) {
+        var wells = [];
+        for (var k = 0; k < rep; k++) {
+            var w = nextFree();
+            if (w === null) break;
+            wells.push(w);
+            preBlocked[w] = true;
+        }
+        result[idx] = wells;
+    });
+    return result;
+}
+
+function pmAutoPlaceControlsHorizontal(autoIndices, rep, preBlocked) {
+    var result = {};
+    var row = 0;
+    autoIndices.forEach(function(idx) {
+        var wells = [];
+        while (row < 8) {
+            var cells = [];
+            var blocked = false;
+            for (var k = 0; k < rep && k < 12; k++) {
+                var w = pmWellId(row, k);
+                if (preBlocked[w]) blocked = true;
+                cells.push(w);
+            }
+            row++;
+            if (!blocked) { wells = cells; cells.forEach(function(w){ preBlocked[w] = true; }); break; }
+        }
+        result[idx] = wells;
+    });
+    return result;
+}
+
+// Recomputes wells for every control still in auto mode, treating any
+// manually-placed (autoAssigned:false) control's wells as reserved so the
+// two never collide. Called whenever controlsEnabled/controlCount/replicate
+// count/layout changes — never at render time, so it can't clobber a
+// manual override just because the page re-rendered.
+function pmRecomputeAutoControls(plate) {
+    if (!plate.controlsEnabled) return;
+    pmSyncControlsArrayFor(plate);
+    var rep = Math.max(1, parseInt(plate.replicateCount) || 1);
+    var preBlocked = {};
+    var autoIndices = [];
+    plate.controls.forEach(function(c, idx) {
+        if (c.autoAssigned === false) {
+            (c.wells || []).forEach(function(w) { preBlocked[w] = true; });
+        } else {
+            autoIndices.push(idx);
+        }
+    });
+    var placed = plate.layoutMode === 'horizontal'
+        ? pmAutoPlaceControlsHorizontal(autoIndices, rep, preBlocked)
+        : pmAutoPlaceControlsVertical(autoIndices, rep, preBlocked);
+    autoIndices.forEach(function(idx) {
+        plate.controls[idx].wells = placed[idx] || [];
+    });
+}
+
+function pmModularControlsToggle() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    if (!plate) return;
+    plate.controlsEnabled = document.getElementById('pm_modular_controls_enabled').checked;
+    document.getElementById('pmModularControlsBody').style.display = plate.controlsEnabled ? '' : 'none';
+    if (plate.controlsEnabled) pmRecomputeAutoControls(plate);
+    pmSaveModularState();
+    pmRenderPreview();
+}
+
+function pmModularReplicateLayoutChange() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    if (!plate) return;
+    plate.replicateCount = Math.max(1, parseInt(document.getElementById('pm_modular_replicate_count').value) || 1);
+    plate.layoutMode = document.getElementById('pm_modular_layout_mode').value || 'vertical';
+    pmRecomputeAutoControls(plate);
+    pmSaveModularState();
+    pmRenderPreview();
+}
+
+function pmModularControlCountChange() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    if (!plate) return;
+    plate.controlCount = parseInt(document.getElementById('pm_modular_control_count').value) || 3;
+    pmRecomputeAutoControls(plate);
+    pmSaveModularState();
+    pmRenderPreview();
+}
+
+function pmControlLabelChange(idx, value) {
+    var controls = pmCurrentPlateControls();
+    if (!controls[idx]) return;
+    controls[idx].label = value;
+    pmSaveModularState();
+    pmRenderModularGrid();
+}
+
+function pmAssignSelectionToControl(idx) {
+    if (!pmSelection.length) return;
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    var controls = pmCurrentPlateControls();
+    var ctrl = controls[idx];
+    if (!ctrl) return;
+    ctrl.autoAssigned = false;
+    pmSelection.forEach(function(w) {
+        if (ctrl.wells.indexOf(w) === -1) ctrl.wells.push(w);
+    });
+    pmStripWellsFromOthers(ctrl.wells, null, idx);
+    pmRecomputeAutoControls(plate);
+    pmClearSelection();
+    pmSaveModularState();
+    pmRenderModularPreview();
+}
+
+function pmClearControlWells(idx) {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    var controls = pmCurrentPlateControls();
+    if (!controls[idx]) return;
+    controls[idx].wells = [];
+    controls[idx].autoAssigned = false;
+    pmRecomputeAutoControls(plate);
+    pmSaveModularState();
+    pmRenderModularPreview();
+}
+
+function pmResetControlToAuto(idx) {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    var controls = pmCurrentPlateControls();
+    if (!controls[idx]) return;
+    controls[idx].autoAssigned = true;
+    pmRecomputeAutoControls(plate);
+    pmSaveModularState();
+    pmRenderModularPreview();
+}
+
+function pmRenderControlsList() {
+    var listEl = document.getElementById('pmModularControlsList');
+    if (!listEl) return;
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    if (!plate || !plate.controlsEnabled) { listEl.innerHTML = ''; return; }
+    pmSyncControlsArrayFor(plate);
+    var hasSelection = pmSelection.length > 0;
+    listEl.innerHTML = plate.controls.map(function(c, idx) {
+        var isAuto = c.autoAssigned !== false;
+        return '<div class="pm-group-row">' +
+            '<span class="pm-group-swatch" style="background:#c8dcff;"></span>' +
+            '<input type="text" class="form-control form-control-sm" style="max-width:160px;" ' +
+                'placeholder="Control ' + (idx + 1) + '" value="' + (c.label || '').replace(/"/g, '&quot;') + '" ' +
+                'oninput="pmControlLabelChange(' + idx + ', this.value)">' +
+            '<span class="pm-group-row__meta" style="flex:1;">' + c.wells.length + ' well' + (c.wells.length !== 1 ? 's' : '') +
+                ' &middot; ' + (isAuto ? 'auto' : 'manual') + '</span>' +
+            '<button type="button" class="btn btn-sm btn-outline-primary pm-control-assign-btn" onclick="pmAssignSelectionToControl(' + idx + ')"' + (hasSelection ? '' : ' disabled') + '>Assign Selected Wells</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="pmClearControlWells(' + idx + ')">Clear Wells</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="pmResetControlToAuto(' + idx + ')"' + (isAuto ? ' disabled' : '') + '>Reset to Auto</button>' +
+            '</div>';
+    }).join('');
+}
+
+// A group never carries its own sample IDs — it only overrides the
+// prefix/suffix/id_length/pad_char applied to whichever raw sample ID
+// already occupies a well (assigned positionally from the plate's single
+// master entry list). This is what lets a well be re-tagged without
+// retyping its ID.
+// Wells not claimed by a control, in column-major fill order — consumed
+// `rep` at a time per sample ID, same order Standard Mode's vertical layout uses.
+function pmComputeSampleSlotsVertical(claimed) {
+    var order = [];
+    for (var c = 0; c < 12; c++) for (var r = 0; r < 8; r++) {
+        var w = pmWellId(r, c);
+        if (!claimed[w]) order.push(w);
+    }
+    return order;
+}
+
+// Column-blocks of width `rep`; within each block, a row is only usable as
+// a sample slot if all `rep` of its cells are free — mirrors Standard
+// Mode's horizontal layout, where controls occupy whole rows up front.
+function pmComputeSampleSlotsHorizontal(claimed, rep) {
+    var slots = [];
+    for (var col = 0; col + rep <= 12; col += rep) {
+        for (var row = 0; row < 8; row++) {
+            var cells = [];
+            var blocked = false;
+            for (var k = 0; k < rep; k++) {
+                var w = pmWellId(row, col + k);
+                if (claimed[w]) blocked = true;
+                cells.push(w);
+            }
+            if (!blocked) slots.push(cells);
+        }
+    }
+    return slots;
+}
+
+function pmBuildGridModular(plate) {
+    var groups = plate.groups;
+    var grid = [];
+    for (var r = 0; r < 8; r++) grid.push(new Array(12).fill(''));
+    var ownerByWell = {};
+    var controlByWell = {};
+    var claimed = {};
+
+    // Controls are literal, fixed labels placed on wells directly — they
+    // never draw from the Sample ID list, and the wells they occupy are
+    // excluded from it so a control well never also consumes a sample ID.
+    if (plate.controlsEnabled) {
+        (plate.controls || []).forEach(function(ctrl, idx) {
+            if (!ctrl.wells || !ctrl.wells.length) return;
+            var label = (ctrl.label || '').trim() || ('Control ' + (idx + 1));
+            ctrl.wells.forEach(function(w) {
+                var p = pmParseWellId(w);
+                if (!p) return;
+                grid[p.row][p.col] = label;
+                controlByWell[w] = ctrl;
+                claimed[w] = true;
+            });
+        });
+    }
+
+    groups.forEach(function(group) {
+        group.wells.forEach(function(w) { ownerByWell[w] = group; });
+    });
+
+    function formatForWell(wellId, raw) {
+        var owner = ownerByWell[wellId];
+        // A blank field on a group inherits that field from the plate's
+        // default Sample ID Settings, so a group only needs to set the
+        // parts of the tag it actually changes.
+        var prefix   = (owner && owner.prefix)   ? owner.prefix   : (plate.defaultPrefix || '');
+        var suffix   = (owner && owner.suffix)   ? owner.suffix   : (plate.defaultSuffix || '');
+        var idLength = (owner && owner.idLength) ? parseInt(owner.idLength) : (parseInt(plate.defaultIdLength) || 0);
+        var padChar  = (owner && owner.padChar)  ? owner.padChar  : (plate.defaultPadChar || '0');
+        return pmFormatId(raw, prefix, suffix, idLength, padChar);
+    }
+
+    var rep = Math.max(1, parseInt(plate.replicateCount) || 1);
+    var rawEntries = (plate.defaultRawText || '').replace(/;/g, ',').split(',')
+        .map(function(s){ return s.trim(); }).filter(Boolean);
+
+    // Each sample ID fills `rep` consecutive wells — same replicate
+    // semantics as Standard Mode, just applied to the modular fill order.
+    if (plate.layoutMode === 'horizontal') {
+        var slots = pmComputeSampleSlotsHorizontal(claimed, rep);
+        var ns = Math.min(slots.length, rawEntries.length);
+        for (var i = 0; i < ns; i++) {
+            var raw = rawEntries[i];
+            slots[i].forEach(function(wellId) {
+                var fmt = formatForWell(wellId, raw);
+                if (fmt === null) return;
+                var p = pmParseWellId(wellId);
+                grid[p.row][p.col] = fmt;
+            });
+        }
+    } else {
+        var flat = pmComputeSampleSlotsVertical(claimed);
+        var idx = 0;
+        for (var j = 0; j < rawEntries.length && idx < flat.length; j++) {
+            var rawJ = rawEntries[j];
+            for (var k = 0; k < rep && idx < flat.length; k++) {
+                var wellId2 = flat[idx];
+                idx++;
+                var fmt2 = formatForWell(wellId2, rawJ);
+                if (fmt2 === null) continue;
+                var p2 = pmParseWellId(wellId2);
+                grid[p2.row][p2.col] = fmt2;
+            }
+        }
+    }
+
+    return { grid: grid, ownerByWell: ownerByWell, controlByWell: controlByWell };
+}
+
+// ── Rendering ──────────────────────────────────────────────────
+function pmSyncModularPlateFields() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    var pc = document.getElementById('pm_modular_plate_count');
+    var lbl = document.getElementById('pm_modular_plate_label');
+    var rep = document.getElementById('pm_modular_replicate_count');
+    var lay = document.getElementById('pm_modular_layout_mode');
+    var pfx = document.getElementById('pm_modular_default_prefix');
+    var sfx = document.getElementById('pm_modular_default_suffix');
+    var idl = document.getElementById('pm_modular_default_id_length');
+    var pad = document.getElementById('pm_modular_default_pad_char');
+    var txt = document.getElementById('pm_modular_default_text');
+    if (pc)  pc.value  = pmModularPlates.length;
+    if (lbl) lbl.value = plate.label || '';
+    if (rep) rep.value = plate.replicateCount || 2;
+    if (lay) lay.value = plate.layoutMode || 'vertical';
+    if (pfx) pfx.value = plate.defaultPrefix || '';
+    if (sfx) sfx.value = plate.defaultSuffix || '';
+    if (idl) idl.value = plate.defaultIdLength || '';
+    if (pad) pad.value = plate.defaultPadChar || '';
+    if (txt) txt.value = plate.defaultRawText || '';
+
+    var ce = document.getElementById('pm_modular_controls_enabled');
+    var cc = document.getElementById('pm_modular_control_count');
+    var cb = document.getElementById('pmModularControlsBody');
+    pmSyncControlsArrayFor(plate);
+    if (ce) ce.checked = !!plate.controlsEnabled;
+    if (cc) cc.value = plate.controlCount || 3;
+    if (cb) cb.style.display = plate.controlsEnabled ? '' : 'none';
+    pmRenderControlsList();
+}
+
+// Renders only the grid table + selection highlight — used when an
+// in-place edit (e.g. typing a control's label) only changes what's
+// displayed on the wells, so the Group/Control list panels (which own
+// live text inputs of their own) don't need to be torn down and rebuilt.
+// Rebuilding those on every keystroke would destroy and recreate the
+// input the user is typing into, kicking focus out after one character.
+function pmRenderModularGrid() {
+    var n = pmModularPlates.length;
+    if (pmModularCurrentPlate >= n) pmModularCurrentPlate = Math.max(0, n - 1);
+    var plate = pmModularPlates[pmModularCurrentPlate];
+
+    var built = pmBuildGridModular(plate);
+    pmModularGridCache = built;
+
+    var navEl   = document.getElementById('pmPlateNav');
+    var prevBtn = document.getElementById('pmPlatePrev');
+    var nextBtn = document.getElementById('pmPlateNext');
+    var navLbl  = document.getElementById('pmPlateNavLabel');
+    var titleEl = document.getElementById('pmPreviewTitle');
+
+    if (n > 1) {
+        navEl.style.display = 'flex';
+        navLbl.textContent  = (pmModularCurrentPlate + 1) + ' / ' + n;
+        prevBtn.disabled    = pmModularCurrentPlate === 0;
+        nextBtn.disabled    = pmModularCurrentPlate === n - 1;
+    } else {
+        navEl.style.display = 'none';
+    }
+    titleEl.textContent = plate.label || ('Plate ' + (pmModularCurrentPlate + 1));
+
+    var html = '<table class="pm-grid"><thead><tr><th class="pm-well-row-label"></th>';
+    for (var c = 0; c < 12; c++) html += '<th>' + (c + 1) + '</th>';
+    html += '</tr></thead><tbody>';
+
+    for (var r = 0; r < 8; r++) {
+        html += '<tr><th class="pm-well-row-label">' + PM_ROWS[r] + '</th>';
+        for (c = 0; c < 12; c++) {
+            var wellId = pmWellId(r, c);
+            var ctrl   = built.controlByWell[wellId];
+            var owner  = built.ownerByWell[wellId];
+            var value  = built.grid[r][c];
+            var cls    = 'pm-well-empty';
+            var style  = '';
+            if (ctrl) {
+                cls = 'pm-well-control';
+            } else if (owner) {
+                cls = 'pm-well-assigned';
+                style = ' style="background:' + owner.color + '; color:' + PM_GROUP_TEXT + ';"';
+            } else if (value) {
+                cls = 'pm-well-sample';
+            }
+            var display = value || (owner ? owner.name : '');
+            var shown = display.length > 9 ? display.substring(0, 8) + '…' : display;
+            var title = (value || display || '').replace(/"/g, '&quot;');
+            html += '<td class="' + cls + '" data-row="' + r + '" data-col="' + c + '" data-well="' + wellId + '"' + style + ' title="' + title + '">' + shown + '</td>';
+        }
+        html += '</tr>';
+    }
+    html += '</tbody></table>';
+    document.getElementById('pmPreviewGrid').innerHTML = html;
+    pmRenderSelectionHighlight();
+}
+
+function pmRenderModularPreview() {
+    pmRenderModularGrid();
+    pmRenderGroupList();
+    pmRenderControlsList();
+}
+
+// ── Selection interaction ─────────────────────────────────────
+function pmRectRange(wellA, wellB) {
+    var a = pmParseWellId(wellA), b = pmParseWellId(wellB);
+    if (!a || !b) return [];
+    var r0 = Math.min(a.row, b.row), r1 = Math.max(a.row, b.row);
+    var c0 = Math.min(a.col, b.col), c1 = Math.max(a.col, b.col);
+    var out = [];
+    for (var c = c0; c <= c1; c++) for (var r = r0; r <= r1; r++) out.push(pmWellId(r, c));
+    return out;
+}
+
+function pmReadingOrderRange(wellA, wellB) {
+    var order = pmAllWellsInReadingOrder();
+    var i0 = order.indexOf(wellA), i1 = order.indexOf(wellB);
+    if (i0 < 0 || i1 < 0) return [wellB];
+    var lo = Math.min(i0, i1), hi = Math.max(i0, i1);
+    return order.slice(lo, hi + 1);
+}
+
+function pmWireModularGridEvents() {
+    var container = document.getElementById('pmPreviewGrid');
+    container.addEventListener('mousedown', function(e) {
+        if (pmMode !== 'modular') return;
+        var td = e.target.closest('td[data-well]');
+        if (!td) return;
+        e.preventDefault();
+        pmDragging = true;
+        pmDragAnchor = td.dataset.well;
+        if (e.shiftKey && pmLastClickedWell) {
+            pmSelection = pmReadingOrderRange(pmLastClickedWell, td.dataset.well);
+        } else {
+            pmSelection = [td.dataset.well];
+        }
+        pmRenderSelectionHighlight();
+    });
+    container.addEventListener('mousemove', function(e) {
+        if (!pmDragging || pmMode !== 'modular') return;
+        var td = e.target.closest('td[data-well]');
+        if (!td) return;
+        pmSelection = pmRectRange(pmDragAnchor, td.dataset.well);
+        pmRenderSelectionHighlight();
+    });
+    document.addEventListener('mouseup', function() {
+        if (!pmDragging) return;
+        pmDragging = false;
+        if (pmSelection.length) pmLastClickedWell = pmSelection[pmSelection.length - 1];
+    });
+}
+
+function pmRenderSelectionHighlight() {
+    var container = document.getElementById('pmPreviewGrid');
+    container.querySelectorAll('.pm-well-selecting').forEach(function(td) {
+        td.classList.remove('pm-well-selecting');
+    });
+    pmSelection.forEach(function(w) {
+        var td = container.querySelector('td[data-well="' + w + '"]');
+        if (td) td.classList.add('pm-well-selecting');
+    });
+
+    var countEl   = document.getElementById('pmSelectionCount');
+    var newBtn    = document.getElementById('pmNewGroupBtn');
+    var addBtn    = document.getElementById('pmAddToGroupBtn');
+    var addSelect = document.getElementById('pmAddToGroupSelect');
+    if (!countEl) return;
+    countEl.textContent = pmSelection.length + (pmSelection.length === 1 ? ' well selected' : ' wells selected');
+    var has = pmSelection.length > 0;
+    newBtn.disabled = !has;
+    addBtn.disabled = !has || !addSelect.value;
+    addSelect.disabled = !has;
+    document.querySelectorAll('.pm-control-assign-btn').forEach(function(btn) { btn.disabled = !has; });
+}
+
+function pmClearSelection() {
+    pmSelection = [];
+    pmDragging = false;
+    pmDragAnchor = null;
+    pmRenderSelectionHighlight();
+}
+
+// ── Group CRUD ─────────────────────────────────────────────────
+function pmOpenNewGroupForm() {
+    document.getElementById('pmGroupFormEditingId').value = '';
+    document.getElementById('pmGroupFormName').value = 'Group ' + (pmCurrentPlateGroups().length + 1);
+    document.getElementById('pmGroupFormPrefix').value = '';
+    document.getElementById('pmGroupFormSuffix').value = '';
+    document.getElementById('pmGroupFormIdLength').value = '';
+    document.getElementById('pmGroupFormPadChar').value = '';
+    document.getElementById('pmGroupForm').style.display = '';
+}
+
+function pmCancelGroupForm() {
+    document.getElementById('pmGroupForm').style.display = 'none';
+}
+
+function pmSaveGroupForm() {
+    if (!pmSelection.length) { ntaToast('Select some wells first.', 'warning'); return; }
+    var editingId = document.getElementById('pmGroupFormEditingId').value;
+    var name = document.getElementById('pmGroupFormName').value.trim() || 'Group';
+    var fields = {
+        name: name,
+        prefix: document.getElementById('pmGroupFormPrefix').value,
+        suffix: document.getElementById('pmGroupFormSuffix').value,
+        idLength: parseInt(document.getElementById('pmGroupFormIdLength').value) || 0,
+        padChar: (document.getElementById('pmGroupFormPadChar').value || '')[0] || ''
+    };
+    var groups = pmCurrentPlateGroups();
+    var group;
+    if (editingId) {
+        group = groups.find(function(g) { return g.id === editingId; });
+    }
+    if (!group) {
+        group = { id: pmGenGroupId(), color: PM_GROUP_PALETTE[groups.length % PM_GROUP_PALETTE.length] };
+        groups.push(group);
+    }
+    Object.assign(group, fields);
+    group.wells = pmSelection.slice();
+    pmReassignWells(group);
+
+    pmCancelGroupForm();
+    pmClearSelection();
+    pmSaveModularState();
+    pmRenderModularPreview();
+}
+
+// Remove wells now owned by `group` from every other group on the same plate
+// (last assignment wins — only happens on explicit commit, never mid-drag).
+// A well can only belong to one owner (a group OR a control) at a time.
+// Whichever is being assigned keeps the wells; every other group/control
+// on the plate loses them. Pass null/-1 to leave that category untouched.
+function pmStripWellsFromOthers(wells, exceptGroupId, exceptControlIdx) {
+    var wellSet = {};
+    wells.forEach(function(w) { wellSet[w] = true; });
+    pmCurrentPlateGroups().forEach(function(g) {
+        if (g.id === exceptGroupId) return;
+        g.wells = g.wells.filter(function(w) { return !wellSet[w]; });
+    });
+    pmCurrentPlateControls().forEach(function(c, idx) {
+        if (idx === exceptControlIdx) return;
+        c.wells = c.wells.filter(function(w) { return !wellSet[w]; });
+    });
+}
+
+function pmReassignWells(group) {
+    pmStripWellsFromOthers(group.wells, group.id, -1);
+}
+
+function pmAddSelectionToGroup() {
+    if (!pmSelection.length) return;
+    var select = document.getElementById('pmAddToGroupSelect');
+    var groupId = select.value;
+    if (!groupId) return;
+    var group = pmCurrentPlateGroups().find(function(g) { return g.id === groupId; });
+    if (!group) return;
+    pmSelection.forEach(function(w) {
+        if (group.wells.indexOf(w) === -1) group.wells.push(w);
+    });
+    pmReassignWells(group);
+    pmClearSelection();
+    select.value = '';
+    pmSaveModularState();
+    pmRenderModularPreview();
+}
+
+function pmEditGroup(groupId) {
+    var group = pmCurrentPlateGroups().find(function(g) { return g.id === groupId; });
+    if (!group) return;
+    pmSelection = group.wells.slice();
+    pmLastClickedWell = pmSelection.length ? pmSelection[pmSelection.length - 1] : null;
+    document.getElementById('pmGroupFormEditingId').value = group.id;
+    document.getElementById('pmGroupFormName').value = group.name;
+    document.getElementById('pmGroupFormPrefix').value = group.prefix || '';
+    document.getElementById('pmGroupFormSuffix').value = group.suffix || '';
+    document.getElementById('pmGroupFormIdLength').value = group.idLength || '';
+    document.getElementById('pmGroupFormPadChar').value = group.padChar || '';
+    document.getElementById('pmGroupForm').style.display = '';
+    pmRenderSelectionHighlight();
+}
+
+function pmDeleteGroup(groupId) {
+    if (!confirm('Delete this group? Its wells will become unassigned.')) return;
+    var groups = pmCurrentPlateGroups();
+    var idx = groups.findIndex(function(g) { return g.id === groupId; });
+    if (idx === -1) return;
+    groups.splice(idx, 1);
+    pmSaveModularState();
+    pmRenderModularPreview();
+}
+
+function pmRenderGroupList() {
+    var listEl = document.getElementById('pmGroupList');
+    var addSelect = document.getElementById('pmAddToGroupSelect');
+    if (!listEl) return;
+    var groups = pmCurrentPlateGroups();
+
+    if (!groups.length) {
+        listEl.innerHTML = '<p style="font-size:0.82rem; color:var(--text-dim,#888);">No groups yet on this plate.</p>';
+    } else {
+        listEl.innerHTML = groups.map(function(g) {
+            var parts = [];
+            if (g.prefix) parts.push('prefix "' + g.prefix + '"');
+            if (g.suffix) parts.push('suffix "' + g.suffix + '"');
+            if (g.idLength) parts.push('length ' + g.idLength);
+            var summary = parts.length ? parts.join(', ') : 'no formatting change';
+            return '<div class="pm-group-row">' +
+                '<span class="pm-group-swatch" style="background:' + g.color + ';"></span>' +
+                '<span style="font-weight:600; flex:1;">' + g.name.replace(/</g, '&lt;') + '</span>' +
+                '<span class="pm-group-row__meta">' + g.wells.length + ' well' + (g.wells.length !== 1 ? 's' : '') +
+                    ' &middot; ' + summary.replace(/</g, '&lt;') + '</span>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="pmEditGroup(\'' + g.id + '\')">Edit</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger" onclick="pmDeleteGroup(\'' + g.id + '\')">Delete</button>' +
+                '</div>';
+        }).join('');
+    }
+
+    if (addSelect) {
+        var current = addSelect.value;
+        addSelect.innerHTML = '<option value="">Add to existing group…</option>' +
+            groups.map(function(g) { return '<option value="' + g.id + '">' + g.name.replace(/</g, '&lt;') + '</option>'; }).join('');
+        addSelect.value = groups.some(function(g) { return g.id === current; }) ? current : '';
+    }
+}
+
+// ── Multi-plate (modular) ───────────────────────────────────────
+function pmModularPlateCountChange() {
+    var count = Math.max(1, parseInt(document.getElementById('pm_modular_plate_count').value) || 1);
+    if (count > pmModularPlates.length) {
+        while (pmModularPlates.length < count) pmModularPlates.push(pmNewModularPlate());
+    } else if (count < pmModularPlates.length) {
+        pmModularPlates.length = count;
+    }
+    if (pmModularCurrentPlate >= count) pmModularCurrentPlate = count - 1;
+    pmClearSelection();
+    pmSyncModularPlateFields();
+    pmSaveModularState();
+    pmRenderPreview();
+}
+
+function pmModularPlateLabelChange() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    if (!plate) return;
+    plate.label = document.getElementById('pm_modular_plate_label').value;
+    pmSaveModularState();
+    var titleEl = document.getElementById('pmPreviewTitle');
+    if (titleEl) titleEl.textContent = plate.label || ('Plate ' + (pmModularCurrentPlate + 1));
+}
+
+function pmModularDefaultsChange() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    if (!plate) return;
+    plate.defaultPrefix    = document.getElementById('pm_modular_default_prefix').value;
+    plate.defaultSuffix    = document.getElementById('pm_modular_default_suffix').value;
+    plate.defaultIdLength  = parseInt(document.getElementById('pm_modular_default_id_length').value) || 0;
+    plate.defaultPadChar   = (document.getElementById('pm_modular_default_pad_char').value || '0')[0] || '0';
+    plate.defaultRawText   = document.getElementById('pm_modular_default_text').value;
+    pmSaveModularState();
+    pmRenderPreview();
+}
+
+// ── Persistence ──────────────────────────────────────────────────
+function pmSaveModularState() {
+    try { sessionStorage.setItem('pm_modular_plates', JSON.stringify(pmModularPlates)); } catch (e) {}
+}
+
+function pmLoadModularState() {
+    var str = sessionStorage.getItem('pm_modular_plates');
+    if (str) {
+        try {
+            var parsed = JSON.parse(str);
+            if (Array.isArray(parsed) && parsed.length) {
+                pmModularPlates = parsed.map(function(p) {
+                    var plate = Object.assign(pmNewModularPlate(), p, { groups: p.groups || [] });
+                    pmSyncControlsArrayFor(plate);
+                    return plate;
+                });
+            }
+        } catch (e) {}
+    }
+    var savedMode = sessionStorage.getItem('pm_mode');
+    if (savedMode === 'modular') pmMode = 'modular';
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -652,6 +1628,10 @@ window.addEventListener('DOMContentLoaded', async function() {
     updatePlateInputs();  // builds textareas + triggers pmRenderPreview
     saveFormInputs();
     wirePreviewInputs();  // wires Controls / Sample ID / Layout inputs
+
+    pmLoadModularState();
+    pmWireModularGridEvents();
+    pmSetMode(pmMode);    // applies loaded mode, syncs fields, renders preview
 });
 </script>
 {% endblock %}

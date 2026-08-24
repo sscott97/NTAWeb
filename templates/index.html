@@ -26,7 +26,6 @@
   <!-- Page header -->
   <div class="mb-4">
     <h2 class="text-success mb-1" style="font-size: 1.75rem;">Neutralising Titre Automator</h2>
-    <p style="color: var(--text-dim, #888); font-size: 0.85rem; margin: 0;">Upload titrated neutralisation assay data in CSV format to calculate neutralising antibody titres</p>
   </div>
 
   {% with messages = get_flashed_messages(with_categories=true) %}
@@ -157,7 +156,11 @@
       <div class="mb-3" id="pseudotypesPerPlateSection">
         <div class="d-flex align-items-center justify-content-between mb-2">
           <label class="form-label mb-0">Pseudotypes per Plate</label>
-          <div class="d-flex align-items-center gap-2" id="customPerPlateWrap" style="display:none !important;">
+          <div class="d-flex align-items-center gap-2" id="customPerPlateWrap" style="display:none;">
+            <div id="manualPlateCountWrap" style="display:flex; align-items:center; gap:0.3rem;">
+              <label for="manualPlateCount" style="font-size:0.78rem; color:var(--text-mid);">Plates</label>
+              <input type="number" id="manualPlateCount" min="1" max="12" value="1" class="form-control form-control-sm" style="width:3.4rem; padding:0.15rem 0.3rem; font-size:0.78rem;">
+            </div>
             <button type="button" id="copyRow1Btn" class="btn btn-sm" style="display:none; font-size:0.75rem; padding:0.2rem 0.65rem; border:1.5px solid var(--border-sharp); background:var(--bg-surface);">Copy row 1 to all</button>
             <div class="form-check form-switch mb-0">
               <input type="checkbox" id="customPerPlateToggle" class="form-check-input" role="switch" style="cursor:pointer;">
@@ -504,19 +507,49 @@
       } catch(e) { return ''; }
     }
 
+    // Sample IDs consumed per plate for a given pseudotype count.
+    // num=1 → 4 samples/plate; num=2/2alt → 2 samples/plate; num=3,4 → 1 sample/plate
+    // In duplicate mode: always 6 sections / 6 samples per plate.
+    function samplesPerPlateFor(num) {
+      return (window.assayMode === 'duplicate') ? 6
+        : (num === 2 || num === '2alt') ? 2 : (num === 1 ? 4 : 1);
+    }
+
+    // In Custom per-plate mode, each plate row supplies its own pseudotype
+    // count/text — mirrors the backend's per-plate override in nta_utils.py.
+    // Sample IDs are never per-plate: they always come from the global field.
+    function getCustomPlateConfig(idx) {
+      const toggle = document.getElementById('customPerPlateToggle');
+      if (!toggle || !toggle.checked) return null;
+      const row = document.querySelectorAll('.per-plate-row')[idx];
+      if (!row) return null;
+      const activeBtn = row.querySelector('.pt-pill--active');
+      const rawN = activeBtn ? activeBtn.dataset.n : '1';
+      const num = rawN === '2alt' ? '2alt' : (parseInt(rawN) || 1);
+      const ptRaw = row.querySelector('.per-plate-pt').value;
+      const pts = ptRaw.split(',').map(s => s.trim()).filter(Boolean);
+      return { num, pts };
+    }
+
     // ── Main render ──────────────────────────────────────────
     function renderPreview() {
       const COLOURS = getColours();
-      const { num, pts, sids } = getInputs();
+      const { num: globalNum, pts: globalPts, sids } = getInputs();
       const secDefs = getSectionDefs();
       const { labels: S_LABELS, cols: S_COLS, span } = secDefs;
 
-      // Offset sample IDs per plate in triplicate mode:
-      // num=1 → 4 samples/plate; num=2 → 2 samples/plate; num=3,4 → 1 sample/plate
-      // In duplicate mode: always 6 sections / 6 samples per plate
-      const samplesPerPlate = (window.assayMode === 'duplicate') ? 6
-        : (num === 2 || num === '2alt') ? 2 : (num === 1 ? 4 : 1);
-      const sidsOffset = currentPlateIndex * samplesPerPlate;
+      // Cumulative sample-ID offset up to the previewed plate — each
+      // preceding plate consumes as many IDs as its own pseudotype count
+      // implies (a Custom-mode row's count overrides the global one).
+      let sidsOffset = 0;
+      for (let i = 0; i < currentPlateIndex; i++) {
+        const cfg = getCustomPlateConfig(i);
+        sidsOffset += samplesPerPlateFor(cfg ? cfg.num : globalNum);
+      }
+      const curCfg = getCustomPlateConfig(currentPlateIndex);
+      const num = curCfg ? curCfg.num : globalNum;
+      const pts = curCfg ? curCfg.pts : globalPts;
+      const samplesPerPlate = samplesPerPlateFor(num);
       const plateSids = sids.slice(sidsOffset, sidsOffset + samplesPerPlate);
 
       const sections = assignSections(secDefs, num, pts, plateSids);
@@ -873,7 +906,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // ── Per-plate configuration ──────────────────────────────────
   let _perPlateBuiltForN = 0;
 
-  function buildPlateRow(plateNum, defaultN, defaultPT, defaultSID) {
+  function buildPlateRow(plateNum, defaultN, defaultPT) {
     const div = document.createElement('div');
     div.className = 'per-plate-row';
     div.dataset.plate = plateNum;
@@ -882,12 +915,10 @@ document.addEventListener('DOMContentLoaded', function() {
       `<button type="button" class="pt-pill pt-pill--sm${String(v) === String(defaultN) ? ' pt-pill--active' : ''}" data-n="${v}" onclick="window.setRowPseudotypes(this)">${lbl}</button>`
     ).join('');
     const escapedPT  = defaultPT.replace(/"/g, '&quot;');
-    const escapedSID = defaultSID.replace(/"/g, '&quot;');
     div.innerHTML =
       `<span class="per-plate-row__label">Plate ${plateNum}</span>` +
       `<div class="per-plate-row__pills">${pillsHTML}</div>` +
-      `<input type="text" class="form-control form-control-sm per-plate-pt" placeholder="Pseudotypes" value="${escapedPT}" style="flex:2; min-width:0;">` +
-      `<input type="text" class="form-control form-control-sm per-plate-sid" placeholder="Sample IDs" value="${escapedSID}" style="flex:1.5; min-width:0;">`;
+      `<input type="text" class="form-control form-control-sm per-plate-pt" placeholder="Pseudotypes" value="${escapedPT}" style="flex:2; min-width:0;">`;
     return div;
   }
 
@@ -895,18 +926,33 @@ document.addEventListener('DOMContentLoaded', function() {
     const row = btn.closest('.per-plate-row');
     row.querySelectorAll('.pt-pill').forEach(b => b.classList.remove('pt-pill--active'));
     btn.classList.add('pt-pill--active');
+    window.renderPreview && window.renderPreview();
   };
+
+  // Per-plate pseudotype text edits should update the preview live, same as
+  // the global Pseudotype(s) field.
+  document.getElementById('perPlateTable').addEventListener('input', function(e) {
+    if (e.target.classList.contains('per-plate-pt')) {
+      window.renderPreview && window.renderPreview();
+    }
+  });
 
   function buildPerPlateTable(n) {
     const table = document.getElementById('perPlateTable');
     if (_perPlateBuiltForN === n) return;
     _perPlateBuiltForN = n;
-    table.innerHTML = '';
-    const defaultN   = numPseudotypesSelect.value || '1';
-    const defaultPT  = pseudotypeInput.value || '';
-    const defaultSID = sampleIdInput.value || '';
-    for (let i = 0; i < n; i++) {
-      table.appendChild(buildPlateRow(i + 1, defaultN, defaultPT, defaultSID));
+    const defaultN  = numPseudotypesSelect.value || '1';
+    const defaultPT = pseudotypeInput.value || '';
+    // Add/remove rows at the tail rather than rebuilding from scratch, so
+    // values a user entered before attaching a CSV (which can change the
+    // detected plate count) aren't lost.
+    const existingRows = table.querySelectorAll('.per-plate-row');
+    if (existingRows.length > n) {
+      Array.from(existingRows).slice(n).forEach(row => row.remove());
+    } else {
+      for (let i = existingRows.length; i < n; i++) {
+        table.appendChild(buildPlateRow(i + 1, defaultN, defaultPT));
+      }
     }
   }
 
@@ -916,24 +962,33 @@ document.addEventListener('DOMContentLoaded', function() {
       const activeBtn = row.querySelector('.pt-pill--active');
       const np = activeBtn ? activeBtn.dataset.n : '1';
       const ptText  = row.querySelector('.per-plate-pt').value.trim();
-      const sidText = row.querySelector('.per-plate-sid').value.trim();
       return {
         num_pseudotypes: np === '2alt' ? '2alt' : parseInt(np),
-        pseudotypes: ptText  ? ptText.split(',').map(function(s){return s.trim();}).filter(Boolean) : [],
-        sample_ids:  sidText ? sidText.split(',').map(function(s){return s.trim();}).filter(Boolean) : [],
+        pseudotypes: ptText ? ptText.split(',').map(function(s){return s.trim();}).filter(Boolean) : [],
       };
     });
     document.getElementById('plate_configs').value = JSON.stringify(configs);
   }
 
   window.updatePerPlateSection = function() {
-    const n = (window.csvBlocks && window.csvBlocks.length) || 0;
-    const wrap    = document.getElementById('customPerPlateWrap');
-    const toggle  = document.getElementById('customPerPlateToggle');
-    const table   = document.getElementById('perPlateTable');
-    const copyBtn = document.getElementById('copyRow1Btn');
+    const wrap        = document.getElementById('customPerPlateWrap');
+    const toggle       = document.getElementById('customPerPlateToggle');
+    const copyBtn      = document.getElementById('copyRow1Btn');
+    const manualWrap   = document.getElementById('manualPlateCountWrap');
+    const manualInput  = document.getElementById('manualPlateCount');
 
-    if (n <= 1) {
+    const csvN     = (window.csvBlocks && window.csvBlocks.length) || 0;
+    const usingCsv = csvN > 0;
+
+    // While Custom per-plate mode is active, each plate supplies its own
+    // pseudotype(s), so the global field is no longer the source of truth —
+    // don't force the user to fill it in too.
+    pseudotypeInput.required = !(toggle.checked && !(usingCsv && csvN <= 1));
+
+    // Once a CSV is loaded, its real plate count wins. If that means a
+    // single plate, per-plate customization is redundant with the main
+    // fields above, so hide the whole control.
+    if (usingCsv && csvN <= 1) {
       wrap.style.display = 'none';
       toggle.checked = false;
       document.getElementById('perPlateTableWrap').style.display = 'none';
@@ -944,12 +999,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
     wrap.style.display = 'flex';
 
+    const n = usingCsv ? csvN : (parseInt(manualInput.value, 10) || 2);
+
     if (!toggle.checked) {
+      manualWrap.style.display = 'none';
       document.getElementById('perPlateTableWrap').style.display = 'none';
       copyBtn.style.display = 'none';
       document.getElementById('plate_configs').value = '';
       return;
     }
+
+    manualWrap.style.display = usingCsv ? 'none' : 'flex';
 
     buildPerPlateTable(n);
     document.getElementById('perPlateTableWrap').style.display = 'block';
@@ -959,6 +1019,12 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('customPerPlateToggle').addEventListener('change', function() {
     _perPlateBuiltForN = 0; // force rebuild to pick up current global values
     window.updatePerPlateSection();
+    window.renderPreview && window.renderPreview();
+  });
+
+  document.getElementById('manualPlateCount').addEventListener('input', function() {
+    _perPlateBuiltForN = 0; // plate count changed — force table rebuild
+    window.updatePerPlateSection();
   });
 
   document.getElementById('copyRow1Btn').addEventListener('click', function() {
@@ -967,15 +1033,14 @@ document.addEventListener('DOMContentLoaded', function() {
     const firstRow = rows[0];
     const firstN   = (firstRow.querySelector('.pt-pill--active') || {}).dataset.n || '1';
     const firstPT  = firstRow.querySelector('.per-plate-pt').value;
-    const firstSID = firstRow.querySelector('.per-plate-sid').value;
     for (let i = 1; i < rows.length; i++) {
       const row = rows[i];
       row.querySelectorAll('.pt-pill').forEach(function(b) {
         b.classList.toggle('pt-pill--active', b.dataset.n === firstN);
       });
       row.querySelector('.per-plate-pt').value = firstPT;
-      row.querySelector('.per-plate-sid').value = firstSID;
     }
+    window.renderPreview && window.renderPreview();
   });
   const assayTitleInput = document.getElementById('assay_title');
   const sampleIdInput = document.getElementById('sample_id_text');
@@ -1290,6 +1355,9 @@ document.addEventListener('DOMContentLoaded', function() {
     } catch(err) { /* DataTransfer not supported — skip restore */ }
   }
 
+  // Show the per-plate custom layout control even without a CSV loaded yet
+  if (window.updatePerPlateSection) window.updatePerPlateSection();
+
   function saveFormData() {
     localStorage.setItem('nta-formData', JSON.stringify({
       assay_title: assayTitleInput.value,
@@ -1367,22 +1435,15 @@ document.addEventListener('DOMContentLoaded', function() {
     const isCustomPerPlate = customToggle && customToggle.checked;
 
     if (isCustomPerPlate) {
-      // Custom per-plate mode: validate each row has at least one pseudotype
-      const rows = document.querySelectorAll('.per-plate-row');
-      let valid = true;
-      rows.forEach(function(row, idx) {
-        const pt = row.querySelector('.per-plate-pt').value.trim();
-        if (!pt) {
-          showToast(`Plate ${idx + 1}: please enter at least one pseudotype name.`, 'warning');
-          row.querySelector('.per-plate-pt').focus();
-          valid = false;
-        }
-      });
-      if (!valid) return;
+      // Custom per-plate mode: a row left blank just falls back to
+      // "Unlabelled" on the backend (see nta_utils._apply_quadrant_labels),
+      // so there's nothing to validate here.
       serializePlateConfigs();
-      // Ensure global pseudotype_text is non-empty for backend fallback validation
+      // Backend requires a non-empty global pseudotype_text as a fallback
+      // for any plate not covered by plate_configs — guarantee it's set
+      // even if every per-plate field was left blank.
       if (!pseudotypeInput.value.trim()) {
-        pseudotypeInput.value = rows[0].querySelector('.per-plate-pt').value;
+        pseudotypeInput.value = 'Unlabelled';
       }
     } else {
       document.getElementById('plate_configs').value = '';

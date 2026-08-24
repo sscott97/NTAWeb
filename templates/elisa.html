@@ -102,14 +102,6 @@
 .elisa-inner-tab-pane { display: none; padding-top: 1rem; }
 .elisa-inner-tab-pane.active { display: block; }
 
-/* ── Per-plate notes ─────────────────────────────────────────────────────── */
-.elisa-plate-notes {
-  margin-top: 1.1rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
-  max-width: 520px;
-}
-
 /* ── Data grids ──────────────────────────────────────────────────────────── */
 .elisa-grid-scroll { width: 100%; overflow-x: auto; }
 
@@ -207,6 +199,39 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
 }
 #elisa-status.error { color: var(--danger, #c0392b); }
 #elisa-status.fade { opacity: 0; transition: opacity 1s; }
+
+/* ── Compact per-protein upload zone ─────────────────────────────────────── */
+.elisa-upload-zone { margin-bottom: 0.65rem; }
+.elisa-upload-zone .upload-dropzone {
+  padding: 0.6rem 0.9rem;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.elisa-upload-zone .elisa-upload-text {
+  font-size: 0.78rem;
+  color: var(--text-mid);
+}
+.elisa-upload-zone .elisa-upload-browse {
+  color: var(--teal, #2e6b7b);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.elisa-upload-zone .elisa-upload-hint {
+  font-size: 0.7rem;
+  color: var(--text-dim, #888);
+  margin-top: 1px;
+}
+.elisa-upload-zone .elisa-upload-status {
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.elisa-upload-zone .elisa-upload-status.ok    { color: var(--teal-dim, #3a6280); }
+.elisa-upload-zone .elisa-upload-status.error { color: var(--danger, #c0392b); }
 </style>
 
 <div class="elisa-wrap">
@@ -221,42 +246,69 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
     <div class="card-header">Assay Setup</div>
     <div class="card-body">
 
+      <!-- Title + Date -->
       <div class="d-flex gap-3 flex-wrap align-items-end">
-
         <div>
           <label class="form-label">Title</label>
           <input type="text" class="form-control" id="titleInput"
-                 placeholder="e.g. RSV ELISA Run 1" style="width: 200px;">
+                 placeholder="e.g. RSV ELISA Run 1" style="width: 240px;">
         </div>
 
         <div>
           <label class="form-label">Date</label>
           <input type="date" class="form-control" id="dateInput" style="width: 158px;">
         </div>
-
-        <div>
-          <label class="form-label">Sera dilution</label>
-          <input type="text" class="form-control" id="seraDilution"
-                 placeholder="e.g. 1 IN 400" style="width: 148px;">
-        </div>
-
-        <div>
-          <label class="form-label">Proteins per plate layout</label>
-          <input type="number" class="form-control" id="nProteins"
-                 min="1" max="4" value="4" style="width: 80px;">
-        </div>
-
-        <div>
-          <label class="form-label">Number of plates</label>
-          <input type="number" class="form-control" id="nPlates"
-                 min="1" max="20" value="1" style="width: 80px;">
-        </div>
-
       </div>
 
-      <!-- Protein name fields rendered here by JS -->
-      <div id="proteinNames" class="d-flex gap-3 flex-wrap mt-3 pt-3"
-           style="border-top: 1px solid var(--border);"></div>
+      <!-- Plates / proteins / protein names ─────────────────────────────── -->
+      <div class="mt-3 pt-3" style="border-top: 1px solid var(--border);">
+        <div class="d-flex gap-3 flex-wrap align-items-end">
+          <div>
+            <label class="form-label">Number of plates</label>
+            <input type="number" class="form-control" id="nPlates"
+                   min="1" max="20" value="1" style="width: 80px;">
+          </div>
+
+          <div>
+            <label class="form-label">Proteins per plate layout</label>
+            <input type="number" class="form-control" id="nProteins"
+                   min="1" max="4" value="4" style="width: 80px;">
+          </div>
+        </div>
+
+        <!-- Protein name fields rendered here by JS -->
+        <div id="proteinNames" class="d-flex gap-3 flex-wrap mt-3"></div>
+      </div>
+
+      <!-- Notes ───────────────────────────────────────────────────────────── -->
+      <div class="mt-3 pt-3" style="border-top: 1px solid var(--border);">
+        <label class="form-label mb-2" style="font-weight: 600;">Notes</label>
+        <div class="d-flex gap-3 flex-wrap align-items-end">
+          <div>
+            <label class="form-label">Sera dilution</label>
+            <input type="text" class="form-control" id="seraDilution"
+                   value="1 IN 100" style="width: 148px;">
+          </div>
+
+          <div>
+            <label class="form-label">Conjugate</label>
+            <input type="text" class="form-control" id="conjugate"
+                   value="IgG" style="width: 148px;">
+          </div>
+
+          <div>
+            <label class="form-label">Conjugate dilution</label>
+            <input type="text" class="form-control" id="conjugateDilution"
+                   value="1 IN 4000" style="width: 148px;">
+          </div>
+
+          <div style="flex: 1; min-width: 220px;">
+            <label class="form-label">Other notes</label>
+            <input type="text" class="form-control" id="otherNotes"
+                   placeholder="optional" style="width: 100%;">
+          </div>
+        </div>
+      </div>
 
     </div>
   </div>
@@ -391,15 +443,99 @@ function clearCurrentGrid() {
   else           clearGrid(`protein-${activePlate}-${sub - 1}`);
 }
 
+function setGridValues(prefix, grid) {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 12; c++) {
+      const el = document.querySelector(
+        `input[data-grid="${prefix}"][data-row="${r}"][data-col="${c}"]`);
+      if (el) el.value = (grid[r] && grid[r][c] !== undefined) ? grid[r][c] : '';
+    }
+  }
+}
+
+// ── Per-protein raw file upload (drag/drop + browse) ────────────────────────
+function makeUploadZone(plateIdx, proteinIdx) {
+  const gridId = `protein-${plateIdx}-${proteinIdx}`;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'elisa-upload-zone';
+
+  const fileInput = document.createElement('input');
+  fileInput.type   = 'file';
+  fileInput.accept = '.xlsx,.xlsm';
+  fileInput.style.display = 'none';
+
+  const zone = document.createElement('div');
+  zone.className = 'upload-dropzone';
+  zone.tabIndex   = 0;
+  zone.setAttribute('role', 'button');
+  zone.setAttribute('aria-label', 'Click or drag raw plate file here');
+
+  const textWrap = document.createElement('div');
+  textWrap.innerHTML =
+    `<div class="elisa-upload-text">Drag &amp; drop raw plate file here, or <span class="elisa-upload-browse">browse</span></div>` +
+    `<div class="elisa-upload-hint">.xlsx — auto-fills this grid from the "Abs" block (bounded by A–H / 1–12)</div>`;
+
+  const status = document.createElement('div');
+  status.className = 'elisa-upload-status';
+
+  zone.appendChild(textWrap);
+  zone.appendChild(status);
+  wrap.appendChild(zone);
+  wrap.appendChild(fileInput);
+
+  function handleFile(file) {
+    if (!file) return;
+    zone.classList.remove('upload-dropzone--has-file');
+    status.className   = 'elisa-upload-status';
+    status.textContent = 'Parsing…';
+
+    const fd = new FormData();
+    fd.append('file', file);
+    fetch('/elisa/parse_plate', { method: 'POST', body: fd })
+      .then(async r => {
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+        return body;
+      })
+      .then(body => {
+        setGridValues(gridId, body.grid);
+        zone.classList.add('upload-dropzone--has-file');
+        status.className   = 'elisa-upload-status ok';
+        status.textContent = `Loaded ${file.name} ✓`;
+      })
+      .catch(err => {
+        status.className   = 'elisa-upload-status error';
+        status.textContent = 'Error: ' + err.message;
+      });
+  }
+
+  zone.addEventListener('click', () => fileInput.click());
+  zone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+  });
+  ['dragenter', 'dragover'].forEach(evt =>
+    zone.addEventListener(evt, (e) => {
+      e.preventDefault(); e.stopPropagation();
+      zone.classList.add('upload-dropzone--dragover');
+    }));
+  ['dragleave', 'drop'].forEach(evt =>
+    zone.addEventListener(evt, (e) => {
+      e.preventDefault(); e.stopPropagation();
+      zone.classList.remove('upload-dropzone--dragover');
+    }));
+  zone.addEventListener('drop', (e) => handleFile(e.dataTransfer.files && e.dataTransfer.files[0]));
+  fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
+
+  return wrap;
+}
+
 // ── Save / restore ────────────────────────────────────────────────────────────
 function saveAllGrids() {
   document.querySelectorAll('input[data-grid]').forEach(inp => {
     const key = inp.dataset.grid;
     if (!savedData[key]) savedData[key] = Array.from({length:8}, () => Array(12).fill(''));
     savedData[key][+inp.dataset.row][+inp.dataset.col] = inp.value;
-  });
-  document.querySelectorAll('[id^="plate-notes-"]').forEach(ta => {
-    savedData[ta.id] = ta.value;
   });
 }
 
@@ -511,6 +647,7 @@ function renderPlateTabs() {
 
       const pPane = document.createElement('div');
       pPane.className = `elisa-inner-tab-pane${(pri + 1) === initSub ? ' active' : ''}`;
+      pPane.appendChild(makeUploadZone(pi, pri));
       const pWrap = document.createElement('div');
       pWrap.className = 'elisa-grid-scroll';
       pWrap.appendChild(makeGrid(`protein-${pi}-${pri}`, ROW_UPR, true));
@@ -521,26 +658,10 @@ function renderPlateTabs() {
     pane.appendChild(innerBar);
     pane.appendChild(innerCont);
 
-    // Per-plate notes
-    const notesDiv = document.createElement('div');
-    notesDiv.className = 'elisa-plate-notes';
-    notesDiv.innerHTML =
-      `<label class="form-label">Notes
-         <span style="font-weight:400; color:var(--text-dim); font-size:0.78rem;">(optional — saved to this plate's spreadsheet tab)</span>
-       </label>` +
-      `<textarea id="plate-notes-${pi}" class="form-control form-control-sm"
-         rows="2" style="max-width:520px; resize:none;"
-         placeholder="e.g. 1:400 sera, 1:4000 conjugates, run by …"></textarea>`;
-    pane.appendChild(notesDiv);
-
     tabCont.appendChild(pane);
 
     restoreGrid(`sample-${pi}`);
     for (let pri = 0; pri < np; pri++) restoreGrid(`protein-${pi}-${pri}`);
-    const notesEl = document.getElementById(`plate-notes-${pi}`);
-    if (notesEl && savedData[`plate-notes-${pi}`] !== undefined) {
-      notesEl.value = savedData[`plate-notes-${pi}`];
-    }
   }
 }
 
@@ -571,15 +692,31 @@ function renderAll() {
 }
 
 // ── Build payload ─────────────────────────────────────────────────────────────
+function buildAssayNotes() {
+  const sera    = document.getElementById('seraDilution').value.trim()      || '1 IN 100';
+  const conj    = document.getElementById('conjugate').value.trim()         || 'IgG';
+  const conjDil = document.getElementById('conjugateDilution').value.trim() || '1 IN 4000';
+  const other   = document.getElementById('otherNotes').value.trim();
+
+  const lines = [
+    `Sera dilution: ${sera}`,
+    `Conjugate: ${conj}`,
+    `Conjugate dilution: ${conjDil}`,
+  ];
+  if (other) lines.push('', other);
+  return lines.join('\n');
+}
+
 function buildPayload(blank) {
   const np = nProteins(), npl = nPlates();
   const proteinNames = Array.from({length: np}, (_, i) => getProteinName(i));
+  const assayNotes   = buildAssayNotes();
   const plates = Array.from({length: npl}, (_, pi) => ({
     sampleGrid:   blank ? emptyGrid8x12() : readGrid(`sample-${pi}`),
     proteinGrids: Array.from({length: np}, (_, pri) =>
       blank ? emptyGrid8x12() : readGrid(`protein-${pi}-${pri}`)
     ),
-    notes: blank ? '' : (document.getElementById(`plate-notes-${pi}`)?.value.trim() || '')
+    notes: assayNotes
   }));
   return {
     nProteins:    np,
@@ -587,7 +724,6 @@ function buildPayload(blank) {
     proteinNames,
     title:        document.getElementById('titleInput').value.trim(),
     date:         document.getElementById('dateInput').value,
-    seraDilution: document.getElementById('seraDilution').value.trim() || '1 IN 400',
     plates
   };
 }
@@ -629,7 +765,7 @@ function _download(endpoint, filename, loadingMsg) {
 function triggerGenerate() {
   const d    = document.getElementById('dateInput').value;
   const t    = document.getElementById('titleInput').value.trim().replace(/[^\w\- ]/g,'').replace(/ /g,'_');
-  const s    = d.replace(/\//g,'-').replace(/ /g,'_') || 'untitled';
+  const s    = d.replace(/\//g,'-').replace(/ /g,'_') || 'nodate';
   const base = t || 'ELISA_results';
   _download('/elisa/generate', `${base}_${s}.xlsx`, 'Building…');
 }
@@ -641,6 +777,14 @@ function previewBlank() {
 // ── Init ──────────────────────────────────────────────────────────────────────
 document.getElementById('nProteins').addEventListener('change', renderAll);
 document.getElementById('nPlates').addEventListener('change', renderAll);
+if (!document.getElementById('dateInput').value) {
+  document.getElementById('dateInput').valueAsDate = new Date();
+}
+[['seraDilution', '1 IN 100'], ['conjugate', 'IgG'], ['conjugateDilution', '1 IN 4000']]
+  .forEach(([id, def]) => {
+    const el = document.getElementById(id);
+    if (el && !el.value.trim()) el.value = def;
+  });
 renderAll();
 </script>
 
