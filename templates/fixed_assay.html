@@ -1,0 +1,849 @@
+{% extends 'layout.html' %}
+{% block title %}Fixed Assay — NTA Web App{% endblock %}
+
+{% block content %}
+<style>
+.fx-wrap { max-width: 1100px; margin: 0 auto; padding-bottom: 80px; }
+
+/* ── Tabs (mirrors the ELISA page) ─────────────────────────────────────── */
+.fx-tabs-bar, .fx-inner-tabs-bar {
+  display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
+}
+.fx-tabs-bar { border-bottom: 2px solid var(--border-sharp, rgba(0,0,0,0.13)); }
+.fx-inner-tabs-bar { border-bottom: 2px solid var(--border, rgba(0,0,0,0.07)); }
+.fx-tabs-bar::-webkit-scrollbar, .fx-inner-tabs-bar::-webkit-scrollbar { display: none; }
+
+.fx-tab-btn, .fx-inner-tab-btn {
+  border-radius: var(--radius, 4px) var(--radius, 4px) 0 0;
+  font-weight: 600; font-family: inherit; cursor: pointer;
+  background: transparent; border: 2px solid transparent; margin-bottom: -2px;
+  white-space: nowrap;
+  transition: color var(--dur, 0.18s), background var(--dur, 0.18s), border-color var(--dur, 0.18s);
+}
+.fx-tab-btn { padding: 8px 16px; font-size: 0.82rem; color: var(--text-mid); }
+.fx-inner-tab-btn { padding: 6px 13px; font-size: 0.78rem; color: var(--text-dim); }
+.fx-tab-btn:hover, .fx-inner-tab-btn:hover { color: var(--text-primary); background: var(--teal-pale); }
+.fx-tab-btn.active, .fx-inner-tab-btn.active {
+  color: var(--teal-dim); background: var(--bg-surface);
+  border-color: var(--teal); border-bottom-color: var(--bg-surface);
+}
+.fx-tab-pane { display: none; padding-top: 1.1rem; }
+.fx-tab-pane.active { display: block; }
+.fx-inner-tab-pane { display: none; padding-top: 1rem; }
+.fx-inner-tab-pane.active { display: block; }
+.fx-badge { color: var(--teal, #2e6b7b); font-size: 0.7rem; margin-left: 3px; }
+
+/* ── Grids ──────────────────────────────────────────────────────────────── */
+.fx-grid-scroll { width: 100%; overflow-x: auto; }
+table.fx-grid {
+  border-collapse: collapse; width: 100%; table-layout: fixed;
+  border: 2px solid var(--border-sharp);
+}
+table.fx-grid th {
+  background: var(--bg-raised); font-size: 0.72rem; font-weight: 700;
+  color: var(--text-mid); text-align: center; padding: 5px 0;
+  border: 1px solid var(--border-sharp);
+}
+table.fx-grid th:first-child {
+  width: 34px; background: var(--bg-inset, #e8ebef);
+  border-right: 2px solid var(--border-sharp);
+}
+table.fx-grid td {
+  text-align: center; padding: 0; border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+/* Heavier divider between duplicate pairs */
+table.fx-grid.fx-paired td:nth-child(2n+1):not(:first-child),
+table.fx-grid.fx-paired th:nth-child(2n+1):not(:first-child) {
+  border-right: 2px solid var(--border-sharp);
+}
+table.fx-grid td:first-child {
+  font-size: 0.72rem; font-weight: 700; color: var(--text-mid);
+  background: var(--bg-raised); padding: 0 8px;
+  border-right: 2px solid var(--border-sharp); white-space: nowrap;
+}
+table.fx-grid td input {
+  width: 100%; height: 28px; border: none; text-align: center;
+  font-size: 0.72rem; font-family: 'Courier New', monospace;
+  background: transparent; color: var(--text-primary); min-width: 0;
+}
+table.fx-grid td input:focus { outline: none; background: var(--teal-pale); }
+table.fx-grid.fx-paired td input { font-size: 0.66rem; padding: 0 2px; letter-spacing: -0.2px; text-overflow: ellipsis; }
+table.fx-grid td.well-nsc  { background: rgba(163,113,247,0.12); }
+table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
+
+.fx-dot {
+  display: inline-block; width: 9px; height: 9px; border-radius: 2px;
+  vertical-align: middle; margin-right: 3px;
+}
+
+/* ── Detection readout ──────────────────────────────────────────────────── */
+.fx-detect {
+  display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.75rem;
+  font-size: 0.8rem;
+}
+.fx-chip {
+  display: inline-block; padding: 3px 9px; border-radius: var(--radius, 3px);
+  background: var(--teal-pale, rgba(74,122,155,0.07));
+  border: 1px solid var(--teal-ink, rgba(74,122,155,0.3));
+  color: var(--teal-dim, #3a6280); font-weight: 600;
+}
+.fx-chip.error {
+  background: rgba(220,53,69,0.08); border-color: rgba(220,53,69,0.35);
+  color: var(--danger, #c0392b);
+}
+
+.fx-hint { font-size: 0.74rem; color: var(--text-dim); }
+
+.fx-ctrl-item { width: 150px; }
+.fx-ctrl-chip {
+  display: inline-block; font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.4px; padding: 2px 7px; border-radius: var(--radius, 3px); margin-bottom: 3px;
+  background: rgba(46,155,174,0.09); border: 1px solid rgba(46,155,174,0.35); color: var(--teal-dim, #3a6280);
+}
+.fx-ctrl-chip.ref { background: rgba(163,113,247,0.12); border-color: rgba(163,113,247,0.45); color: #7c4dcc; }
+.fx-ctrl-well { font-size: 0.68rem; color: var(--text-dim); margin-left: 4px; font-family: 'Courier New', monospace; }
+
+/* ── Sticky action bar ──────────────────────────────────────────────────── */
+.fx-action-bar {
+  position: fixed; bottom: 0; left: 0; right: 0;
+  background: var(--bg-surface); border-top: 1px solid var(--border-sharp);
+  padding: 11px 28px 13px; box-shadow: 0 -4px 18px rgba(0,0,0,.07);
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  z-index: 150;
+}
+#fx-status { font-size: 0.82rem; font-weight: 500; color: var(--teal-dim); min-width: 90px; }
+#fx-status.error { color: var(--danger, #c0392b); }
+#fx-status.fade { opacity: 0; transition: opacity 1s; }
+</style>
+
+<div class="fx-wrap">
+
+  <div class="mb-4">
+    <h2 class="text-success mb-1" style="font-size: 1.75rem;">Fixed Assay</h2>
+    <div class="fx-hint">Fixed-dilution neutralisation — fills the Fixed Dilution Results template, one sheet per plate, plus a Summary sheet.</div>
+  </div>
+
+  <!-- ── Setup ─────────────────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">Assay Setup</div>
+    <div class="card-body">
+      <div class="d-flex gap-3 flex-wrap align-items-end">
+        <div>
+          <label class="form-label">Title</label>
+          <input type="text" class="form-control" id="titleInput"
+                 placeholder="e.g. XBB fixed dilution run 1" style="width: 260px;">
+        </div>
+        <div>
+          <label class="form-label">Date</label>
+          <input type="date" class="form-control" id="dateInput" style="width: 158px;">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Controls ──────────────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">
+      <span>Controls</span>
+      <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 400; margin-top: 2px;">
+        Placed first on every plate (duplicate pairs, down column 1–2 then 3–4…) and left out of the Summary sheet
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="d-flex gap-3 flex-wrap align-items-end">
+        <div>
+          <label class="form-label">Number of controls</label>
+          <select class="form-select" id="nControls" style="width: 90px;"></select>
+        </div>
+        <div class="fx-hint pb-2" id="ctrlCapacityHint"></div>
+      </div>
+      <div id="controlInputs" class="d-flex gap-3 flex-wrap mt-3"></div>
+    </div>
+  </div>
+
+  <!-- ── CSV upload ────────────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">Upload Plate Reader CSV</div>
+    <div class="card-body">
+      <input type="file" id="csvInput" accept=".csv,.txt" style="display: none;">
+      <div id="csvDropzone" class="upload-dropzone" tabindex="0" role="button"
+           aria-label="Click or drag CSV file here">
+        <div id="csvDropText">
+          <div style="font-weight: 600;">Click or drag a CSV here</div>
+          <div class="fx-hint">Standard or Data Only — the format and number of plates are detected automatically</div>
+        </div>
+      </div>
+      <div class="fx-detect" id="detectInfo" style="display: none;"></div>
+      <div class="d-flex gap-2 align-items-end mt-3">
+        <div>
+          <label class="form-label">Number of plates</label>
+          <input type="number" class="form-control" id="nPlates" min="1" max="60" value="1" style="width: 90px;">
+        </div>
+        <div class="fx-hint pb-2">Set automatically from the CSV. You can change it to prepare layouts before uploading.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Plate map upload ──────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">Upload Plate Map</div>
+    <div class="card-body">
+      <input type="file" id="mapInput" accept=".csv,.txt,.tsv" style="display: none;">
+      <div id="mapDropzone" class="upload-dropzone" tabindex="0" role="button"
+           aria-label="Click or drag plate map CSV here">
+        <div id="mapDropText">
+          <div style="font-weight: 600;">Click or drag a plate map CSV here</div>
+          <div class="fx-hint">From Plate Mapper → Download Plate Map. The first layout fills Plate 1, the second Plate 2, and so on.</div>
+        </div>
+      </div>
+      <div class="fx-detect" id="mapDetectInfo" style="display: none;"></div>
+    </div>
+  </div>
+
+  <!-- ── Fill from list ────────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">Fill Layouts From a Sample List</div>
+    <div class="card-body">
+      <div class="d-flex gap-3 flex-wrap align-items-start">
+        <div style="flex: 1; min-width: 260px;">
+          <textarea class="form-control" id="sampleList" rows="5"
+                    placeholder="Paste sample IDs, one per line (or comma / tab separated)"
+                    style="font-family: 'Courier New', monospace; font-size: 0.8rem;"></textarea>
+          <div class="fx-hint mt-1" id="sampleListCount">0 samples</div>
+        </div>
+        <div style="min-width: 240px;">
+          <label class="form-label">Start at</label>
+          <select class="form-select form-select-sm mb-2" id="fillStartPlate" style="width: 140px;"></select>
+          <button class="btn btn-outline-success btn-sm" onclick="fillFromList()">Fill layouts</button>
+          <div class="fx-hint mt-2" style="max-width: 300px;">
+            Each ID goes into a duplicate pair (e.g. A1+A2), filling down the columns after the controls.
+            <span id="perPlateHint"></span> Extra samples overflow onto the next plate.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Plates ────────────────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header d-flex align-items-center justify-content-between">
+      <div>
+        <span>Plates</span>
+        <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 400; margin-top: 2px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span>Each tab = one plate / one sheet</span>
+          <span><span class="fx-dot" style="background: rgba(163,113,247,0.3); border: 1px solid rgba(163,113,247,0.6);"></span>A1+A2 Control 1 (100% infection reference)</span>
+          <span><span class="fx-dot" style="background: rgba(46,155,174,0.2); border: 1px solid rgba(46,155,174,0.45);"></span>other controls</span>
+        </div>
+      </div>
+      <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary btn-sm" onclick="copyLayoutToAll()" title="Copy this plate's layout onto every other plate">Copy layout to all</button>
+        <button class="btn btn-outline-secondary btn-sm" onclick="clearCurrentGrid()">Clear input</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="fx-tabs-bar" id="outerTabs"></div>
+      <div id="outerTabContents"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="fx-action-bar">
+  <span id="fx-status"></span>
+  <button class="btn btn-success" onclick="triggerGenerate()">↓ Create spreadsheet</button>
+</div>
+
+<script>
+'use strict';
+
+const ROWS = ['A','B','C','D','E','F','G','H'];
+const POSITIONS = 48;               // 6 duplicate pairs x 8 rows
+
+let activePlate   = 0;
+let activeSubTabs = {};             // plate -> 0 (Layout) | 1 (Data)
+const store = { layout: [], data: [] };   // per-plate 8x12 arrays
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+function emptyGrid() { return Array.from({length: 8}, () => Array(12).fill('')); }
+function nPlates() { return Math.max(1, Math.min(60, +document.getElementById('nPlates').value || 1)); }
+// ── Controls state ──────────────────────────────────────────────────────────
+const MAX_CONTROLS = 12;
+const CTRL_KEY = 'nta-fixed-controls';
+let ctrlNames = ['NSC', '-ve', '+ve'];   // raw names typed in the Controls card
+let ctrlCount = 3;
+let appliedCtrlCount = 3;                // count currently laid out on the plates
+
+try {
+  const saved = JSON.parse(localStorage.getItem(CTRL_KEY) || 'null');
+  if (saved && Array.isArray(saved.names) && saved.count >= 1 && saved.count <= MAX_CONTROLS) {
+    ctrlNames = saved.names.map(String);
+    ctrlCount = appliedCtrlCount = +saved.count;
+  }
+} catch (e) {}
+
+function saveControls() {
+  try { localStorage.setItem(CTRL_KEY, JSON.stringify({count: ctrlCount, names: ctrlNames})); } catch (e) {}
+}
+
+// Names actually used, one per control slot (blank -> "Control N")
+function controls() {
+  return Array.from({length: ctrlCount}, (_, i) => (ctrlNames[i] || '').trim() || `Control ${i + 1}`);
+}
+
+function wellLabel(p) {
+  const {r, c} = posToCell(p);
+  return `${ROWS[r]}${c + 1}+${ROWS[r]}${c + 2}`;
+}
+
+function renderControlInputs() {
+  const sel = document.getElementById('nControls');
+  if (!sel.options.length) {
+    for (let i = 1; i <= MAX_CONTROLS; i++) {
+      const o = document.createElement('option'); o.value = i; o.textContent = i; sel.appendChild(o);
+    }
+  }
+  sel.value = ctrlCount;
+
+  const cont = document.getElementById('controlInputs');
+  cont.innerHTML = '';
+  for (let i = 0; i < ctrlCount; i++) {
+    const wrap = document.createElement('div'); wrap.className = 'fx-ctrl-item';
+    const lbl = document.createElement('label'); lbl.className = 'form-label d-block';
+    lbl.innerHTML = `<span class="fx-ctrl-chip${i === 0 ? ' ref' : ''}">Control ${i + 1}</span>` +
+                    `<span class="fx-ctrl-well">${wellLabel(i)}</span>`;
+    if (i === 0) lbl.title = '100% infection reference — every % is relative to this pair';
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.className = 'form-control form-control-sm';
+    inp.value = ctrlNames[i] || '';
+    inp.placeholder = `Control ${i + 1}`;
+    inp.addEventListener('input', () => { ctrlNames[i] = inp.value; saveControls(); renameControls(); });
+    wrap.appendChild(lbl); wrap.appendChild(inp);
+    cont.appendChild(wrap);
+  }
+  document.getElementById('ctrlCapacityHint').textContent =
+    `Control 1 is the 100% infection reference. ${POSITIONS - ctrlCount} samples fit per plate.`;
+}
+
+// Same number of controls, new names: rewrite the control wells on every plate
+function renameControls() {
+  const names = controls();
+  store.layout.forEach((g, pi) => {
+    names.forEach((name, p) => { const {r, c} = posToCell(p); g[r][c] = name; g[r][c + 1] = name; });
+    refreshGrid('layout', pi); updateBadges(pi);
+  });
+}
+
+// Number of controls changed: re-lay every plate so controls sit first and the
+// samples shift along after them (overflow carries onto the next plate).
+function reflowControls(oldK) {
+  const newK = ctrlCount;
+  const n = nPlates();
+  let carry = [];
+  for (let pi = 0; pi < n; pi++) {
+    const old = store.layout[pi];
+    const slots = [];
+    for (let p = oldK; p < POSITIONS; p++) {
+      const {r, c} = posToCell(p);
+      slots.push([old[r][c], old[r][c + 1]]);
+    }
+    while (slots.length && !String(slots[slots.length - 1][0]).trim() && !String(slots[slots.length - 1][1]).trim()) slots.pop();
+    const queue = carry.concat(slots);
+    const g = defaultLayout();
+    let p = newK;
+    while (p < POSITIONS && queue.length) {
+      const [a, b] = queue.shift();
+      const {r, c} = posToCell(p++);
+      g[r][c] = a; g[r][c + 1] = b;
+    }
+    carry = queue;
+    store.layout[pi] = g;
+  }
+  const lost = carry.map(pair => String(pair[0] || pair[1]).trim()).filter(Boolean);
+  if (lost.length) {
+    const shown = lost.slice(0, 6).join(', ') + (lost.length > 6 ? '…' : '');
+    ntaToast(`${lost.length} sample(s) no longer fit on the last plate: ${shown}. Add a plate and refill.`, 'warning');
+  }
+}
+
+function onControlCountChange() {
+  const oldK = appliedCtrlCount;
+  ctrlCount = Math.max(1, Math.min(MAX_CONTROLS, +document.getElementById('nControls').value || 1));
+  while (ctrlNames.length < ctrlCount) ctrlNames.push('');
+  saveControls();
+  renderControlInputs();
+  if (ctrlCount !== oldK) reflowControls(oldK);
+  appliedCtrlCount = ctrlCount;
+  renderPlates();
+}
+function posToCell(p) { return { r: p % 8, c: Math.floor(p / 8) * 2 }; }
+
+function defaultLayout() {
+  const g = emptyGrid();
+  controls().slice(0, POSITIONS).forEach((name, p) => {
+    const {r, c} = posToCell(p);
+    g[r][c] = name; g[r][c + 1] = name;
+  });
+  return g;
+}
+
+function ensureStore(n) {
+  while (store.layout.length < n) store.layout.push(defaultLayout());
+  while (store.data.length < n)   store.data.push(emptyGrid());
+}
+
+function gridHasData(g) { return g && g.some(row => row.some(v => String(v).trim() !== '')); }
+function layoutHasSamples(g) {
+  if (!g) return false;
+  for (let p = ctrlCount; p < POSITIONS; p++) {
+    const {r, c} = posToCell(p);
+    if (String(g[r][c]).trim() || String(g[r][c + 1]).trim()) return true;
+  }
+  return false;
+}
+
+// ── Grid DOM ────────────────────────────────────────────────────────────────
+function makeGrid(kind, plate) {
+  const tbl = document.createElement('table');
+  tbl.className = 'fx-grid' + (kind === 'layout' ? ' fx-paired' : '');
+  const hdr = tbl.createTHead().insertRow();
+  hdr.appendChild(document.createElement('th'));
+  for (let c = 0; c < 12; c++) {
+    const th = document.createElement('th'); th.textContent = c + 1; hdr.appendChild(th);
+  }
+  const nCtrl = controls().length;
+  const tbody = tbl.createTBody();
+  for (let r = 0; r < 8; r++) {
+    const tr = tbody.insertRow();
+    const lbl = document.createElement('td'); lbl.textContent = ROWS[r]; tr.appendChild(lbl);
+    for (let c = 0; c < 12; c++) {
+      const td = tr.insertCell();
+      const pos = Math.floor(c / 2) * 8 + r;
+      if (pos === 0) td.className = 'well-nsc';
+      else if (pos < nCtrl) td.className = 'well-ctrl';
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.dataset.kind = kind; inp.dataset.plate = plate;
+      inp.dataset.row = r; inp.dataset.col = c;
+      inp.value = store[kind][plate][r][c] ?? '';
+      inp.title = inp.value;
+      inp.addEventListener('input', onCellInput);
+      inp.addEventListener('paste', handlePaste);
+      td.appendChild(inp);
+    }
+  }
+  return tbl;
+}
+
+function onCellInput(e) {
+  const t = e.target;
+  store[t.dataset.kind][+t.dataset.plate][+t.dataset.row][+t.dataset.col] = t.value;
+  t.title = t.value;
+  updateBadges(+t.dataset.plate);
+}
+
+function handlePaste(e) {
+  const raw = (e.clipboardData || window.clipboardData).getData('text');
+  if (!raw || (!raw.includes('\t') && !raw.includes('\n'))) return;
+  e.preventDefault();
+  const rows = raw.replace(/\r/g, '').split('\n');
+  while (rows.length && !rows[rows.length - 1]) rows.pop();
+  const t = e.target, kind = t.dataset.kind, plate = +t.dataset.plate;
+  const r0 = +t.dataset.row, c0 = +t.dataset.col;
+  rows.forEach((line, dr) => line.split('\t').forEach((val, dc) => {
+    const r = r0 + dr, c = c0 + dc;
+    if (r > 7 || c > 11) return;
+    store[kind][plate][r][c] = val.trim();
+  }));
+  refreshGrid(kind, plate);
+  updateBadges(plate);
+}
+
+function refreshGrid(kind, plate) {
+  document.querySelectorAll(`input[data-kind="${kind}"][data-plate="${plate}"]`).forEach(inp => {
+    inp.value = store[kind][plate][+inp.dataset.row][+inp.dataset.col] ?? '';
+    inp.title = inp.value;
+  });
+}
+
+function updateBadges(pi) {
+  [['layout', gridHasData(store.layout[pi]) && layoutHasSamples(store.layout[pi])],
+   ['data',   gridHasData(store.data[pi])]].forEach(([kind, ok]) => {
+    const btn = document.getElementById(`inner-${kind}-${pi}`);
+    if (!btn) return;
+    let b = btn.querySelector('.fx-badge');
+    if (ok && !b) { b = document.createElement('span'); b.className = 'fx-badge'; b.textContent = '✓'; btn.appendChild(b); }
+    else if (!ok && b) b.remove();
+  });
+}
+
+// ── Tabs ────────────────────────────────────────────────────────────────────
+function renderPlates() {
+  const n = nPlates();
+  ensureStore(n);
+  if (activePlate >= n) activePlate = 0;
+
+  const bar = document.getElementById('outerTabs');
+  const cont = document.getElementById('outerTabContents');
+  bar.innerHTML = ''; cont.innerHTML = '';
+
+  for (let pi = 0; pi < n; pi++) {
+    const btn = document.createElement('button');
+    btn.className = 'fx-tab-btn' + (pi === activePlate ? ' active' : '');
+    btn.textContent = `Plate ${pi + 1}`;
+    btn.onclick = () => switchOuterTab(pi);
+    bar.appendChild(btn);
+
+    const pane = document.createElement('div');
+    pane.className = 'fx-tab-pane' + (pi === activePlate ? ' active' : '');
+    pane.id = `outer-pane-${pi}`;
+
+    const innerBar = document.createElement('div'); innerBar.className = 'fx-inner-tabs-bar';
+    const sub = activeSubTabs[pi] ?? 0;
+    [['layout', 'Layout'], ['data', 'Data']].forEach(([kind, label], k) => {
+      const b = document.createElement('button');
+      b.className = 'fx-inner-tab-btn' + (k === sub ? ' active' : '');
+      b.id = `inner-${kind}-${pi}`;
+      b.textContent = label;
+      b.onclick = () => switchInnerTab(pi, k);
+      innerBar.appendChild(b);
+    });
+    pane.appendChild(innerBar);
+
+    ['layout', 'data'].forEach((kind, k) => {
+      const p = document.createElement('div');
+      p.className = 'fx-inner-tab-pane' + (k === sub ? ' active' : '');
+      const wrap = document.createElement('div'); wrap.className = 'fx-grid-scroll';
+      wrap.appendChild(makeGrid(kind, pi));
+      p.appendChild(wrap);
+      pane.appendChild(p);
+    });
+    cont.appendChild(pane);
+    updateBadges(pi);
+  }
+  renderStartPlateSelect();
+}
+
+function switchOuterTab(k) {
+  activePlate = k;
+  document.querySelectorAll('#outerTabs .fx-tab-btn').forEach((b, i) => b.classList.toggle('active', i === k));
+  document.querySelectorAll('#outerTabContents > .fx-tab-pane').forEach((p, i) => p.classList.toggle('active', i === k));
+  document.getElementById('fillStartPlate').value = k;
+}
+
+function switchInnerTab(pi, k) {
+  activeSubTabs[pi] = k;
+  const pane = document.getElementById(`outer-pane-${pi}`);
+  pane.querySelectorAll('.fx-inner-tab-btn').forEach((b, i) => b.classList.toggle('active', i === k));
+  pane.querySelectorAll('.fx-inner-tab-pane').forEach((p, i) => p.classList.toggle('active', i === k));
+}
+
+function renderStartPlateSelect() {
+  const sel = document.getElementById('fillStartPlate');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  for (let i = 0; i < nPlates(); i++) {
+    const o = document.createElement('option'); o.value = i; o.textContent = `Plate ${i + 1}`; sel.appendChild(o);
+  }
+  sel.value = (prev !== '' && +prev < nPlates()) ? prev : activePlate;
+  document.getElementById('perPlateHint').textContent =
+    `${POSITIONS - controls().length} samples fit per plate.`;
+}
+
+// ── Actions ─────────────────────────────────────────────────────────────────
+function clearCurrentGrid() {
+  const kind = (activeSubTabs[activePlate] ?? 0) === 0 ? 'layout' : 'data';
+  store[kind][activePlate] = kind === 'layout' ? defaultLayout() : emptyGrid();
+  refreshGrid(kind, activePlate);
+  updateBadges(activePlate);
+}
+
+function copyLayoutToAll() {
+  const src = store.layout[activePlate];
+  for (let i = 0; i < nPlates(); i++) {
+    if (i === activePlate) continue;
+    store.layout[i] = src.map(r => r.slice());
+    refreshGrid('layout', i); updateBadges(i);
+  }
+  ntaToast(`Plate ${activePlate + 1} layout copied to all plates`, 'success', {duration: 3000});
+}
+
+function parseSampleList() {
+  return document.getElementById('sampleList').value
+    .split(/[\n,\t]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function fillFromList() {
+  const ids = parseSampleList();
+  if (!ids.length) { ntaToast('Paste some sample IDs first', 'warning'); return; }
+  const ctrl = controls();
+  const perPlate = POSITIONS - ctrl.length;
+  if (perPlate <= 0) { ntaToast('Too many controls for one plate', 'danger'); return; }
+
+  let plate = +document.getElementById('fillStartPlate').value || 0;
+  let k = 0;
+  while (k < ids.length && plate < nPlates()) {
+    const g = defaultLayout();
+    for (let p = ctrl.length; p < POSITIONS && k < ids.length; p++, k++) {
+      const {r, c} = posToCell(p);
+      g[r][c] = ids[k]; g[r][c + 1] = ids[k];
+    }
+    store.layout[plate] = g;
+    refreshGrid('layout', plate); updateBadges(plate);
+    plate++;
+  }
+  const left = ids.length - k;
+  if (left > 0) {
+    ntaToast(`${left} sample(s) didn't fit — increase the number of plates and fill again`, 'warning');
+  } else {
+    ntaToast(`${ids.length} samples placed across ${plate - (+document.getElementById('fillStartPlate').value || 0)} plate(s)`, 'success', {duration: 3500});
+  }
+}
+
+// ── CSV upload ──────────────────────────────────────────────────────────────
+function showDetect(html) {
+  const el = document.getElementById('detectInfo');
+  el.innerHTML = html; el.style.display = 'flex';
+}
+
+function handleCsv(file) {
+  if (!file) return;
+  const zone = document.getElementById('csvDropzone');
+  zone.classList.remove('upload-dropzone--has-file');
+  document.getElementById('csvDropText').innerHTML =
+    `<div style="font-weight: 600;">${file.name}</div><div class="fx-hint">Reading…</div>`;
+  const fd = new FormData(); fd.append('file', file);
+  fetch('/fixed/parse_csv', { method: 'POST', body: fd })
+    .then(async r => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`); return b; })
+    .then(body => {
+      const n = body.plates.length;
+      document.getElementById('nPlates').value = n;
+      ensureStore(n);
+      body.plates.forEach((g, i) => { store.data[i] = g.map(row => row.map(v => v === null ? '' : String(v))); });
+      renderPlates();
+      zone.classList.add('upload-dropzone--has-file');
+      document.getElementById('csvDropText').innerHTML =
+        `<div style="font-weight: 600;">${file.name}</div><div class="fx-hint">Click or drop to replace</div>`;
+      const modeLbl = body.mode === 'standard' ? 'Standard format' : 'Data Only format';
+      showDetect(`<span class="fx-chip">${modeLbl}</span><span class="fx-chip">${n} plate${n === 1 ? '' : 's'} detected</span>`);
+    })
+    .catch(err => {
+      document.getElementById('csvDropText').innerHTML =
+        `<div style="font-weight: 600;">${file.name}</div><div class="fx-hint">Click or drop to try another file</div>`;
+      showDetect(`<span class="fx-chip error">${err.message}</span>`);
+    });
+}
+
+(function initDropzone() {
+  const zone = document.getElementById('csvDropzone');
+  const input = document.getElementById('csvInput');
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+  ['dragenter', 'dragover'].forEach(evt => zone.addEventListener(evt, e => {
+    e.preventDefault(); e.stopPropagation(); zone.classList.add('upload-dropzone--dragover'); }));
+  ['dragleave', 'drop'].forEach(evt => zone.addEventListener(evt, e => {
+    e.preventDefault(); e.stopPropagation(); zone.classList.remove('upload-dropzone--dragover'); }));
+  zone.addEventListener('drop', e => handleCsv(e.dataTransfer.files && e.dataTransfer.files[0]));
+  input.addEventListener('change', () => { handleCsv(input.files[0]); input.value = ''; });
+})();
+
+// ── Plate map upload ────────────────────────────────────────────────────────
+// Reads the Plate Mapper "Download Plate Map" CSV: 8x12 layouts stacked in
+// order with one blank row between them, and applies them to Plate 1, 2, 3…
+
+function parseDelimited(text) {
+  text = text.replace(/^﻿/, '');
+  const firstLine = text.split(/\r?\n/, 1)[0] || '';
+  const delim = (firstLine.includes('\t') && !firstLine.includes(',')) ? '\t' : ',';
+  const rows = []; let row = [], cell = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false; }
+      else cell += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === delim) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.map(r => r.map(v => v.trim()));
+}
+
+function toGrid(rows) {
+  const g = emptyGrid();
+  rows.forEach((r, ri) => { for (let c = 0; c < 12; c++) g[ri][c] = r[c] ?? ''; });
+  return g;
+}
+
+function parsePlateMap(text) {
+  const isBlank = r => r.every(v => v === '');
+  let rows = parseDelimited(text);
+  // Tolerate optional 1..12 header rows and A–H row labels
+  rows = rows.filter(r => !(r.filter(v => v !== '').join(',') === '1,2,3,4,5,6,7,8,9,10,11,12'));
+  if (rows.some(r => /^[A-H]$/i.test(r[0] || '') && r.length >= 13)) {
+    rows = rows.map(r => (/^[A-H]$/i.test(r[0] || '') ? r.slice(1) : r));
+  }
+  while (rows.length && isBlank(rows[rows.length - 1])) rows.pop();
+  while (rows.length && isBlank(rows[0])) rows.shift();
+  if (!rows.length) throw new Error('The file is empty');
+  if (rows.some(r => r.slice(12).some(v => v !== ''))) throw new Error('More than 12 columns found — expected 8×12 layouts');
+
+  // Primary: fixed stride of 8 layout rows + 1 blank separator (works even
+  // when a plate has fully empty rows, or after Excel re-saves the file)
+  const nStride = Math.ceil((rows.length + 1) / 9);
+  let strideOk = true;
+  for (let k = 1; k < nStride; k++) if (!isBlank(rows[9 * k - 1] || [])) { strideOk = false; break; }
+  if (strideOk) {
+    const grids = [];
+    for (let k = 0; k < nStride; k++) grids.push(toGrid(rows.slice(9 * k, 9 * k + 8)));
+    return grids;
+  }
+
+  // Fallback: runs of non-blank rows, each run a multiple of 8
+  const grids = []; let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    if (run.length % 8) throw new Error(`Found a block of ${run.length} rows — each layout must be 8 rows`);
+    for (let k = 0; k < run.length; k += 8) grids.push(toGrid(run.slice(k, k + 8)));
+    run = [];
+  };
+  rows.forEach(r => { if (isBlank(r)) flush(); else run.push(r); });
+  flush();
+  return grids;
+}
+
+function checkMapAgainstSetup(grids) {
+  const names = controls().map(n => n.toLowerCase());
+  const ctrlMismatch = [], unpaired = [];
+  grids.forEach((g, pi) => {
+    for (let p = 0; p < POSITIONS; p++) {
+      const {r, c} = posToCell(p);
+      const a = String(g[r][c]).trim(), b = String(g[r][c + 1]).trim();
+      if (p < names.length && a.toLowerCase() !== names[p]) { if (!ctrlMismatch.includes(pi + 1)) ctrlMismatch.push(pi + 1); }
+      if (a !== b && !unpaired.includes(pi + 1)) unpaired.push(pi + 1);
+    }
+  });
+  return { ctrlMismatch, unpaired };
+}
+
+function applyPlateMap(grids) {
+  const n = grids.length;
+  if (n > 60) throw new Error(`${n} layouts found — the maximum is 60 plates`);
+  const nEl = document.getElementById('nPlates');
+  if (n > nPlates()) nEl.value = n;
+  ensureStore(nPlates());
+  grids.forEach((g, i) => { store.layout[i] = g; });
+  renderPlates();
+  return checkMapAgainstSetup(grids);
+}
+
+function handlePlateMap(file) {
+  if (!file) return;
+  const zone = document.getElementById('mapDropzone');
+  const text = document.getElementById('mapDropText');
+  zone.classList.remove('upload-dropzone--has-file');
+  text.innerHTML = `<div style="font-weight: 600;"></div><div class="fx-hint">Reading…</div>`;
+  text.firstChild.textContent = file.name;
+  const info = document.getElementById('mapDetectInfo');
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const grids = parsePlateMap(String(reader.result));
+      if (!grids.length) throw new Error('No 8×12 layouts found in this file');
+      const { ctrlMismatch, unpaired } = applyPlateMap(grids);
+      zone.classList.add('upload-dropzone--has-file');
+      text.lastChild.textContent = 'Click or drop to replace';
+      const n = grids.length;
+      let chips = `<span class="fx-chip">${n} layout${n === 1 ? '' : 's'} applied → Plate 1${n > 1 ? '–' + n : ''}</span>`;
+      if (ctrlMismatch.length) chips += `<span class="fx-chip error">Controls differ from the Controls card on plate ${ctrlMismatch.join(', ')}</span>`;
+      if (unpaired.length) chips += `<span class="fx-chip error">Not in duplicate pairs on plate ${unpaired.join(', ')}</span>`;
+      info.innerHTML = chips; info.style.display = 'flex';
+      ntaToast(`Plate map applied to ${n} plate${n === 1 ? '' : 's'}`, 'success', {duration: 3000});
+    } catch (err) {
+      text.lastChild.textContent = 'Click or drop to try another file';
+      info.innerHTML = ''; const chip = document.createElement('span');
+      chip.className = 'fx-chip error'; chip.textContent = err.message;
+      info.appendChild(chip); info.style.display = 'flex';
+    }
+  };
+  reader.readAsText(file);
+}
+
+(function initMapDropzone() {
+  const zone = document.getElementById('mapDropzone');
+  const input = document.getElementById('mapInput');
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+  ['dragenter', 'dragover'].forEach(evt => zone.addEventListener(evt, e => {
+    e.preventDefault(); e.stopPropagation(); zone.classList.add('upload-dropzone--dragover'); }));
+  ['dragleave', 'drop'].forEach(evt => zone.addEventListener(evt, e => {
+    e.preventDefault(); e.stopPropagation(); zone.classList.remove('upload-dropzone--dragover'); }));
+  zone.addEventListener('drop', e => handlePlateMap(e.dataTransfer.files && e.dataTransfer.files[0]));
+  input.addEventListener('change', () => { handlePlateMap(input.files[0]); input.value = ''; });
+})();
+
+// ── Generate ────────────────────────────────────────────────────────────────
+function setStatus(msg, isErr) {
+  const el = document.getElementById('fx-status');
+  el.className = isErr ? 'error' : ''; el.textContent = msg;
+}
+
+function triggerGenerate() {
+  const n = nPlates();
+  const missingData = [], missingLayout = [];
+  for (let i = 0; i < n; i++) {
+    if (!gridHasData(store.data[i])) missingData.push(i + 1);
+    if (!layoutHasSamples(store.layout[i])) missingLayout.push(i + 1);
+  }
+  if (missingData.length === n) { ntaToast('No plate data yet — upload a CSV first', 'warning'); return; }
+  if (missingData.length)   ntaToast(`No data on plate ${missingData.join(', ')}`, 'warning');
+  if (missingLayout.length) ntaToast(`No samples in the layout for plate ${missingLayout.join(', ')}`, 'warning');
+
+  const payload = {
+    title: document.getElementById('titleInput').value.trim(),
+    date: document.getElementById('dateInput').value,
+    controls: controls(),
+    controlCount: ctrlCount,
+    plates: Array.from({length: n}, (_, i) => ({
+      name: `Plate ${i + 1}`, layout: store.layout[i], data: store.data[i],
+    })),
+  };
+  const t = payload.title.replace(/[^\w\- ]/g, '').trim().replace(/ /g, '_') || 'Fixed_Dilution_Results';
+  const filename = payload.date ? `${t}_${payload.date}.xlsx` : `${t}.xlsx`;
+
+  setStatus('Building…');
+  fetch('/fixed/generate', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
+  })
+  .then(async r => {
+    if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.error || `HTTP ${r.status}`); }
+    return r.blob();
+  })
+  .then(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement('a'), {href: url, download: filename});
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    setStatus('Downloaded ✓');
+    setTimeout(() => {
+      const el = document.getElementById('fx-status'); el.classList.add('fade');
+      setTimeout(() => { el.textContent = ''; el.classList.remove('fade'); }, 1000);
+    }, 2500);
+  })
+  .catch(err => setStatus('Error: ' + err.message, true));
+}
+
+// ── Init ────────────────────────────────────────────────────────────────────
+document.getElementById('nPlates').addEventListener('change', renderPlates);
+document.getElementById('nControls').addEventListener('change', onControlCountChange);
+document.getElementById('sampleList').addEventListener('input', () => {
+  const n = parseSampleList().length;
+  document.getElementById('sampleListCount').textContent = `${n} sample${n === 1 ? '' : 's'}`;
+});
+document.getElementById('dateInput').valueAsDate = new Date();
+renderControlInputs();
+renderPlates();
+</script>
+{% endblock %}

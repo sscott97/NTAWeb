@@ -218,6 +218,7 @@
         <div class="d-flex gap-2">
           <button type="button" class="btn btn-sm btn-outline-secondary" style="font-size:0.78rem;" onclick="pmCopyLayout()">Copy 8×12</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" style="font-size:0.78rem;" onclick="pmCopyCSV()">Copy CSV</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" style="font-size:0.78rem;" onclick="pmDownloadPlateMap()">Download Plate Map</button>
         </div>
       </div>
 
@@ -391,7 +392,7 @@
 
         <div class="pm-section-label">Wells &amp; Groups</div>
         <p style="font-size:0.8rem; color:var(--text-dim,#888); margin-bottom:0.75rem;">
-          Click a well to select it, click-drag for a rectangular block, or shift-click to select wells between points. A group applies its own prefix/suffix/padding to the
+          Click a well to select it, click-drag for a rectangular block, shift-click to select wells between points, or Ctrl-click (Cmd-click on Mac) to add or remove individual wells. A group applies its own prefix/suffix/padding to the
           sample IDs.
         </p>
 
@@ -674,6 +675,42 @@ function pmCopyCSV() {
     }).catch(function() { ntaToast('Failed to copy.', 'danger'); });
 }
 
+// Download every plate's 8×12 layout as one CSV, in plate order,
+// with a single empty row between consecutive plates.
+function pmCsvCell(v) {
+    v = (v === null || v === undefined) ? '' : String(v);
+    return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
+function pmDownloadPlateMap() {
+    var grids = pmMode === 'modular'
+        ? pmModularPlates.map(function(p) { return pmBuildGridModular(p).grid; })
+        : pmReadFormData().map(function(p) { return p.grid; });
+    if (!grids.length) return;
+
+    var lines = [];
+    grids.forEach(function(grid, i) {
+        if (i > 0) lines.push('');
+        grid.forEach(function(row) { lines.push(row.map(pmCsvCell).join(',')); });
+    });
+    var csv = lines.join('\r\n') + '\r\n';
+    // BOM only when needed so Excel reads non-ASCII labels correctly
+    if (/[^\x00-\x7F]/.test(csv)) csv = '\uFEFF' + csv;
+
+    var d = new Date();
+    var stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'plate_map_' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+    ntaToast('Downloaded ' + grids.length + ' plate' + (grids.length === 1 ? '' : 's') + ' as CSV.', 'success');
+}
+
 // ═══════════════════════════════════════════════════════════════
 // MODULAR MODE — well selection, groups, grid logic
 // ═══════════════════════════════════════════════════════════════
@@ -702,6 +739,9 @@ var pmModularGridCache = null;
 var pmSelection = [];
 var pmDragAnchor = null;
 var pmDragging = false;
+var pmDragAdditive = false;   // Ctrl/Cmd held at mousedown
+var pmDragBase = [];          // selection before an additive click/drag began
+var pmDragLastWell = null;    // well currently under the cursor during a drag
 var pmLastClickedWell = null;
 
 function pmSetMode(mode) {
@@ -1174,6 +1214,12 @@ function pmReadingOrderRange(wellA, wellB) {
     return order.slice(lo, hi + 1);
 }
 
+function pmUnionWells(base, extra) {
+    var out = base.slice();
+    extra.forEach(function(w) { if (out.indexOf(w) < 0) out.push(w); });
+    return out;
+}
+
 function pmWireModularGridEvents() {
     var container = document.getElementById('pmPreviewGrid');
     container.addEventListener('mousedown', function(e) {
@@ -1181,26 +1227,52 @@ function pmWireModularGridEvents() {
         var td = e.target.closest('td[data-well]');
         if (!td) return;
         e.preventDefault();
+        var well = td.dataset.well;
         pmDragging = true;
-        pmDragAnchor = td.dataset.well;
+        pmDragAnchor = well;
+        // Ctrl-click (Windows/Linux) or Cmd-click (Mac) adds to / removes
+        // from the existing selection instead of replacing it.
+        pmDragAdditive = e.ctrlKey || e.metaKey;
+        pmDragBase = pmDragAdditive ? pmSelection.slice() : [];
         if (e.shiftKey && pmLastClickedWell) {
-            pmSelection = pmReadingOrderRange(pmLastClickedWell, td.dataset.well);
+            pmSelection = pmUnionWells(pmDragBase, pmReadingOrderRange(pmLastClickedWell, well));
+        } else if (pmDragAdditive) {
+            var idx = pmDragBase.indexOf(well);
+            if (idx >= 0) {
+                pmSelection = pmDragBase.slice(0, idx).concat(pmDragBase.slice(idx + 1));
+            } else {
+                pmSelection = pmDragBase.concat([well]);
+            }
         } else {
-            pmSelection = [td.dataset.well];
+            pmSelection = [well];
         }
+        pmDragLastWell = well;
         pmRenderSelectionHighlight();
     });
     container.addEventListener('mousemove', function(e) {
         if (!pmDragging || pmMode !== 'modular') return;
         var td = e.target.closest('td[data-well]');
         if (!td) return;
-        pmSelection = pmRectRange(pmDragAnchor, td.dataset.well);
+        if (td.dataset.well === pmDragLastWell) return;
+        pmDragLastWell = td.dataset.well;
+        pmSelection = pmUnionWells(pmDragBase, pmRectRange(pmDragAnchor, td.dataset.well));
         pmRenderSelectionHighlight();
+    });
+    // On Mac, Ctrl-click opens the context menu — suppress it on the grid
+    // so Ctrl-click behaves like Cmd-click.
+    container.addEventListener('contextmenu', function(e) {
+        if (pmMode === 'modular' && e.ctrlKey && e.target.closest('td[data-well]')) e.preventDefault();
     });
     document.addEventListener('mouseup', function() {
         if (!pmDragging) return;
         pmDragging = false;
-        if (pmSelection.length) pmLastClickedWell = pmSelection[pmSelection.length - 1];
+        if (pmDragAdditive) {
+            pmLastClickedWell = pmDragLastWell;
+        } else if (pmSelection.length) {
+            pmLastClickedWell = pmSelection[pmSelection.length - 1];
+        }
+        pmDragAdditive = false;
+        pmDragBase = [];
     });
 }
 

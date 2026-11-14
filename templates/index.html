@@ -193,6 +193,28 @@
         <input type="text" name="sample_id_text" id="sample_id_text" class="form-control" placeholder="e.g. Sample 1, Sample 2 — comma-separated (optional)">
       </div>
 
+      <!-- ── Optional custom summary-graph legend labels ───── -->
+      <div class="mb-3" id="graphLabelsSection">
+        <div class="d-flex align-items-center justify-content-between">
+          <label class="form-label mb-0" for="graphLabelsToggle">Custom summary graph labels</label>
+          <div class="form-check form-switch mb-0">
+            <input type="checkbox" id="graphLabelsToggle" class="form-check-input" role="switch" style="cursor:pointer;">
+          </div>
+        </div>
+        <div id="graphLabelsBody" class="mt-2" style="display:none; border:1px solid var(--border-sharp, rgba(0,0,0,0.1)); border-radius:8px; padding:0.6rem;">
+          <div style="font-size:0.75rem; color:var(--text-dim, #888); margin-bottom:0.5rem;">
+            Replaces the legend entries on the summary graph. Leave a box blank to keep its default name.
+          </div>
+          <div id="graphLabelsInputs" class="row g-2"></div>
+          <div class="mt-2 d-flex align-items-center gap-2">
+            <label for="graphLegendTitle" style="font-size:0.78rem; color:var(--text-mid); white-space:nowrap;">Legend title</label>
+            <input type="text" id="graphLegendTitle" class="form-control form-control-sm" maxlength="80" placeholder="Quadrant">
+          </div>
+        </div>
+        <input type="hidden" name="graph_labels" id="graphLabelsInput" value="">
+        <input type="hidden" name="graph_legend_title" id="graphLegendTitleInput" value="">
+      </div>
+
       <button type="submit" id="submitBtn" class="btn btn-success w-100" style="padding: 0.65rem;">Process File</button>
 
     </form>
@@ -685,7 +707,11 @@
       S_LABELS.forEach((s, i) => {
         const sd = sections[i]; if (!sd.active) return;
         const col = COLOURS[s];
-        html += `<div style="display:flex; align-items:center; gap:0.5rem;"><div style="width:14px; height:14px; border-radius:50%; background:${col.bg}; border:2px solid ${col.border};"></div><span style="color: var(--text-primary, #333); font-weight:600;">${s}:</span><span style="color: var(--text-mid, #555);">${sd.pseudotype || '—'} / ${sd.sampleId || '—'}</span></div>`;
+        const customLbl = window.getGraphLabel ? window.getGraphLabel(s) : '';
+        const lblHtml = customLbl
+          ? ` <span style="font-weight:500; font-style:italic;">(${customLbl.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')})</span>`
+          : '';
+        html += `<div style="display:flex; align-items:center; gap:0.5rem;"><div style="width:14px; height:14px; border-radius:50%; background:${col.bg}; border:2px solid ${col.border};"></div><span style="color: var(--text-primary, #333); font-weight:600;">${s}${lblHtml}:</span><span style="color: var(--text-mid, #555);">${sd.pseudotype || '—'} / ${sd.sampleId || '—'}</span></div>`;
       });
       html += '</div>';
 
@@ -1300,6 +1326,94 @@ document.addEventListener('DOMContentLoaded', function() {
       el.style.animation = '12s linear 0s infinite normal none running ' + names[i];
     });
   }
+
+  // ═══════════════════════════════════════════════════════
+  // CUSTOM SUMMARY GRAPH LABELS (optional)
+  // One saved object holds labels for every section key (Q1–Q4 and
+  // S1–S6), so switching assay layout doesn't lose either set.
+  // ═══════════════════════════════════════════════════════
+  (function () {
+    const STORE_KEY = 'nta-graphLabels';
+    const toggle    = document.getElementById('graphLabelsToggle');
+    const body      = document.getElementById('graphLabelsBody');
+    const inputsEl  = document.getElementById('graphLabelsInputs');
+    const titleEl   = document.getElementById('graphLegendTitle');
+    const hiddenLbl = document.getElementById('graphLabelsInput');
+    const hiddenTtl = document.getElementById('graphLegendTitleInput');
+    if (!toggle || !inputsEl) return;
+
+    let state = { enabled: false, labels: {}, title: '' };
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        state.enabled = !!saved.enabled;
+        state.labels  = (saved.labels && typeof saved.labels === 'object') ? saved.labels : {};
+        state.title   = typeof saved.title === 'string' ? saved.title : '';
+      }
+    } catch (e) {}
+
+    function sectionKeys() {
+      return window.assayMode === 'duplicate'
+        ? ['S1','S2','S3','S4','S5','S6']
+        : ['Q1','Q2','Q3','Q4'];
+    }
+
+    // Writes the hidden form fields sent to /process and saves to localStorage.
+    function sync() {
+      const out = {};
+      if (state.enabled) {
+        sectionKeys().forEach(function (k) {
+          const v = (state.labels[k] || '').trim();
+          if (v) out[k] = v;
+        });
+      }
+      hiddenLbl.value = Object.keys(out).length ? JSON.stringify(out) : '';
+      hiddenTtl.value = state.enabled ? (state.title || '').trim() : '';
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+      if (window.renderPreview) window.renderPreview();
+    }
+
+    function buildInputs() {
+      inputsEl.innerHTML = '';
+      sectionKeys().forEach(function (k) {
+        const col = document.createElement('div');
+        col.className = 'col-6';
+        col.innerHTML =
+          '<div class="d-flex align-items-center gap-2">' +
+            '<label style="font-size:0.78rem; font-weight:600; color:var(--text-mid); min-width:1.6rem;" for="graphLabel_' + k + '">' + k + '</label>' +
+            '<input type="text" class="form-control form-control-sm" id="graphLabel_' + k + '" maxlength="80" placeholder="' + k + '">' +
+          '</div>';
+        const inp = col.querySelector('input');
+        inp.value = state.labels[k] || '';
+        inp.addEventListener('input', function () { state.labels[k] = inp.value; sync(); });
+        inputsEl.appendChild(col);
+      });
+      titleEl.placeholder = window.assayMode === 'duplicate' ? 'Section' : 'Quadrant';
+    }
+
+    function applyToggle() {
+      toggle.checked = state.enabled;
+      body.style.display = state.enabled ? '' : 'none';
+    }
+
+    toggle.addEventListener('change', function () {
+      state.enabled = toggle.checked;
+      applyToggle();
+      sync();
+    });
+    titleEl.value = state.title;
+    titleEl.addEventListener('input', function () { state.title = titleEl.value; sync(); });
+    document.addEventListener('assayModeChanged', function () { buildInputs(); sync(); });
+
+    // Used by the plate preview legend — returns '' when off or blank.
+    window.getGraphLabel = function (k) {
+      return state.enabled ? (state.labels[k] || '').trim() : '';
+    };
+
+    buildInputs();
+    applyToggle();
+    sync();
+  })();
 
   // ═══════════════════════════════════════════════════════
   // PLATE PREVIEW — init

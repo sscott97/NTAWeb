@@ -31,6 +31,13 @@ s5_flag <- if (length(args) >= 14 && !is.na(args[14]) && args[14] != "") tolower
 s6_flag <- if (length(args) >= 15 && !is.na(args[15]) && args[15] != "") tolower(args[15]) == "true" else TRUE
 s5_colour <- if (length(args) >= 16 && !is.na(args[16]) && args[16] != "") args[16] else "#6aa84f"
 s6_colour <- if (length(args) >= 17 && !is.na(args[17]) && args[17] != "") args[17] else "#c27ba0"
+# Optional custom summary-graph labels: JSON object like {"Q1":"Pre-vaccine"}; blank/missing = default
+custom_labels <- list()
+if (length(args) >= 18 && !is.na(args[18]) && args[18] != "") {
+  custom_labels <- tryCatch(jsonlite::fromJSON(args[18]), error = function(e) list())
+  if (!is.list(custom_labels)) custom_labels <- list()
+}
+custom_legend_title <- if (length(args) >= 19 && !is.na(args[19])) trimws(args[19]) else ""
 
 if (is.na(plot_title) || plot_title == "") {
   plot_title <- tools::file_path_sans_ext(basename(output_plot))
@@ -169,8 +176,15 @@ if (nrow(all_data) == 0) stop("Error: No data left after applying section filter
 
 color_map <- section_colours[active_sections]
 
-# Summary graph always uses section names (Q1-4 for triplicate, S1-6 for duplicate)
-summary_labels <- setNames(active_sections, active_sections)
+# Summary graph uses section names (Q1-4 for triplicate, S1-6 for duplicate)
+# unless the user supplied a custom label for that section.
+summary_labels <- setNames(sapply(active_sections, function(s) {
+  v <- custom_labels[[s]]
+  if (!is.null(v) && length(v) == 1 && !is.na(v) && trimws(as.character(v)) != "")
+    trimws(as.character(v)) else s
+}, USE.NAMES = FALSE), active_sections)
+summary_legend_title <- if (nchar(custom_legend_title) > 0) custom_legend_title else
+  if (assay_mode == "duplicate") "Section" else "Quadrant"
 
 ####### UTILITY TO BUILD PLOT + LEGEND SIDE BY SIDE #######
 # bg: outer background fill — use "transparent" for web display, "white" for Excel embedding
@@ -191,7 +205,7 @@ summary_base <- ggplot(all_data, aes(x = Dilution, y = Mean, color = Titration, 
   scale_x_discrete(labels = function(x) ifelse(x == "0", "NSC", x)) +
   scale_y_log10(breaks = scales::log_breaks(n = 6), limits = c(10, NA)) +
   scale_color_manual(values = color_map, labels = summary_labels,
-                     name = if (assay_mode == "duplicate") "Section" else "Quadrant") +
+                     name = summary_legend_title) +
   labs(title = plot_title, x = "Sample Dilution", y = "Mean luminescence (cps)",
        caption = pt_caption) +
   facet_wrap(~ Plate) +

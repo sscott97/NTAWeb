@@ -79,6 +79,17 @@ Each analysis page lets you:
 
 ---
 
+## Fixed Assay
+
+The **Fixed Assay** page (header bar) fills `excel_templates/Fixed_Dilution_Results_Template.xlsx`:
+
+1. Upload the plate-reader CSV — Standard or Data Only is detected automatically, and each 8×12 block becomes one plate.
+2. Set the controls in the **Controls** card (how many, and their names). They fill the first duplicate pairs on every plate (A1+A2, B1+B2, …) and are left out of the Summary; changing the number re-lays every plate, shifting samples along.
+3. Enter a layout per plate (paste into the grid, or use *Fill layouts* with a sample list — IDs go into duplicate pairs down the columns after the controls (48 minus the number of controls per plate), overflowing onto the next plate). Control 1 (A1+A2, normally NSC) is the 100% infection reference.
+4. *Create spreadsheet* — one sheet per plate plus a **Summary** sheet (Plate / Sample / % infection / %neutralisation) that links live to columns V–X of each plate, skipping controls and empty positions.
+
+---
+
 ## Excel templates
 
 Templates live in `excel_templates/`. The active template is selected in **Settings**.

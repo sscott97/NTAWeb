@@ -80,7 +80,8 @@
     "sigmoid_r2_threshold": 0.5,
     "comparison_disagreement_threshold": 1.0,
     "custom_templates": {
-        "GEVS assay": "excel_templates/GEVS_assay.xlsx"
+        "GEVS assay": "excel_templates/GEVS_assay.xlsx",
+        "Filovirus assay": "excel_templates/Filovirus_assay.xlsx"
     },
     "lod_censor_include": false,
     "default_assay_layout": "triplicate"

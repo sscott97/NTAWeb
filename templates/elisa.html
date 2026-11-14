@@ -45,10 +45,9 @@
   cursor: pointer;
   color: var(--text-mid);
   background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
+  border: 2px solid transparent;
   margin-bottom: -2px;
-  transition: color var(--dur, 0.18s), background var(--dur, 0.18s);
+  transition: color var(--dur, 0.18s), background var(--dur, 0.18s), border-color var(--dur, 0.18s);
   white-space: nowrap;
 }
 .elisa-tab-btn:hover {
@@ -57,8 +56,9 @@
 }
 .elisa-tab-btn.active {
   color: var(--teal-dim);
-  border-bottom-color: var(--teal);
   background: var(--bg-surface);
+  border-color: var(--teal);
+  border-bottom-color: var(--bg-surface);
 }
 
 .elisa-tab-pane { display: none; padding-top: 1.1rem; }
@@ -83,10 +83,9 @@
   cursor: pointer;
   color: var(--text-dim);
   background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
+  border: 2px solid transparent;
   margin-bottom: -2px;
-  transition: color var(--dur, 0.18s), background var(--dur, 0.18s);
+  transition: color var(--dur, 0.18s), background var(--dur, 0.18s), border-color var(--dur, 0.18s);
   white-space: nowrap;
 }
 .elisa-inner-tab-btn:hover {
@@ -95,8 +94,9 @@
 }
 .elisa-inner-tab-btn.active {
   color: var(--teal-dim);
-  border-bottom-color: var(--teal);
   background: var(--bg-surface);
+  border-color: var(--teal);
+  border-bottom-color: var(--bg-surface);
 }
 
 .elisa-inner-tab-pane { display: none; padding-top: 1rem; }
@@ -215,16 +215,6 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
   font-size: 0.78rem;
   color: var(--text-mid);
 }
-.elisa-upload-zone .elisa-upload-browse {
-  color: var(--teal, #2e6b7b);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.elisa-upload-zone .elisa-upload-hint {
-  font-size: 0.7rem;
-  color: var(--text-dim, #888);
-  margin-top: 1px;
-}
 .elisa-upload-zone .elisa-upload-status {
   font-size: 0.74rem;
   font-weight: 600;
@@ -232,6 +222,33 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
 }
 .elisa-upload-zone .elisa-upload-status.ok    { color: var(--teal-dim, #3a6280); }
 .elisa-upload-zone .elisa-upload-status.error { color: var(--danger, #c0392b); }
+
+/* ── Unified upload area (all plates x proteins at once) ─────────────────── */
+.elisa-unified-upload-grid {
+  display: grid;
+  gap: 0.6rem 0.9rem;
+}
+.elisa-unified-plate-group-label {
+  grid-column: 1 / -1;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--teal-dim, #3a6280);
+  margin-top: 0.4rem;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border, rgba(0,0,0,0.07));
+}
+.elisa-unified-plate-group-label:first-child { margin-top: 0; }
+.elisa-unified-upload-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-mid);
+  margin-bottom: 3px;
+}
+.elisa-tab-upload-badge {
+  color: var(--teal, #2e6b7b);
+  font-size: 0.7rem;
+  margin-left: 3px;
+}
 </style>
 
 <div class="elisa-wrap">
@@ -310,6 +327,14 @@ table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
         </div>
       </div>
 
+    </div>
+  </div>
+
+  <!-- ── Unified upload area ──────────────────────────────────────────────── -->
+  <div class="card mb-4">
+    <div class="card-header">Upload Raw Plate Files</div>
+    <div class="card-body">
+      <div id="unifiedUploadZones" class="elisa-unified-upload-grid"></div>
     </div>
   </div>
 
@@ -473,8 +498,7 @@ function makeUploadZone(plateIdx, proteinIdx) {
 
   const textWrap = document.createElement('div');
   textWrap.innerHTML =
-    `<div class="elisa-upload-text">Drag &amp; drop raw plate file here, or <span class="elisa-upload-browse">browse</span></div>` +
-    `<div class="elisa-upload-hint">.xlsx — auto-fills this grid from the "Abs" block (bounded by A–H / 1–12)</div>`;
+    `<div class="elisa-upload-text">Upload Protein ${proteinIdx + 1} raw data</div>`;
 
   const status = document.createElement('div');
   status.className = 'elisa-upload-status';
@@ -503,6 +527,7 @@ function makeUploadZone(plateIdx, proteinIdx) {
         zone.classList.add('upload-dropzone--has-file');
         status.className   = 'elisa-upload-status ok';
         status.textContent = `Loaded ${file.name} ✓`;
+        updateUploadBadge(plateIdx, proteinIdx);
       })
       .catch(err => {
         status.className   = 'elisa-upload-status error';
@@ -527,7 +552,64 @@ function makeUploadZone(plateIdx, proteinIdx) {
   zone.addEventListener('drop', (e) => handleFile(e.dataTransfer.files && e.dataTransfer.files[0]));
   fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
 
+  if (gridHasData(gridId)) {
+    zone.classList.add('upload-dropzone--has-file');
+    status.className   = 'elisa-upload-status ok';
+    status.textContent = 'Data present ✓';
+  }
+
   return wrap;
+}
+
+// ── Upload status helpers ────────────────────────────────────────────────────
+function gridHasData(prefix) {
+  return Array.from(document.querySelectorAll(`input[data-grid="${prefix}"]`))
+    .some(inp => inp.value.trim() !== '');
+}
+
+function updateUploadBadge(pi, pri) {
+  const btn = document.getElementById(`inner-protein-tab-${pi}-${pri}`);
+  if (!btn) return;
+  let badge = btn.querySelector('.elisa-tab-upload-badge');
+  if (gridHasData(`protein-${pi}-${pri}`)) {
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'elisa-tab-upload-badge';
+      badge.textContent = '✓';
+      btn.appendChild(badge);
+    }
+  } else if (badge) {
+    badge.remove();
+  }
+}
+
+// ── Unified upload area (all plates x proteins) ──────────────────────────────
+function renderUnifiedUploadZones() {
+  const np   = nProteins();
+  const npl  = nPlates();
+  const cont = document.getElementById('unifiedUploadZones');
+  cont.innerHTML = '';
+  cont.style.gridTemplateColumns = `repeat(${np}, minmax(0, 1fr))`;
+
+  for (let pi = 0; pi < npl; pi++) {
+    const groupLbl = document.createElement('div');
+    groupLbl.className = 'elisa-unified-plate-group-label';
+    groupLbl.textContent = `Plate ${pi + 1}`;
+    cont.appendChild(groupLbl);
+
+    for (let pri = 0; pri < np; pri++) {
+      const item = document.createElement('div');
+
+      const label = document.createElement('div');
+      label.className = `elisa-unified-upload-label elisa-unified-label-protein-${pri}`;
+      label.dataset.plate = pi;
+      label.textContent = `Plate ${pi + 1} — ${getProteinName(pri)}`;
+
+      item.appendChild(label);
+      item.appendChild(makeUploadZone(pi, pri));
+      cont.appendChild(item);
+    }
+  }
 }
 
 // ── Save / restore ────────────────────────────────────────────────────────────
@@ -583,8 +665,10 @@ function renderProteinNames() {
     inp.style.width = '155px';
 
     inp.addEventListener('input', () => {
-      document.querySelectorAll(`.elisa-inner-tab-protein-${i}`)
-              .forEach(btn => btn.textContent = getProteinName(i));
+      document.querySelectorAll(`.elisa-inner-tab-protein-${i} .elisa-inner-tab-label`)
+              .forEach(lbl => lbl.textContent = getProteinName(i));
+      document.querySelectorAll(`.elisa-unified-label-protein-${i}`)
+              .forEach(lbl => lbl.textContent = `Plate ${+lbl.dataset.plate + 1} — ${getProteinName(i)}`);
     });
 
     wrap.appendChild(lbl);
@@ -641,13 +725,16 @@ function renderPlateTabs() {
     for (let pri = 0; pri < np; pri++) {
       const pBtnEl = document.createElement('button');
       pBtnEl.className = `elisa-inner-tab-btn elisa-inner-tab-protein-${pri}${(pri + 1) === initSub ? ' active' : ''}`;
-      pBtnEl.textContent = getProteinName(pri);
+      pBtnEl.id = `inner-protein-tab-${pi}-${pri}`;
+      const pBtnLabel = document.createElement('span');
+      pBtnLabel.className = 'elisa-inner-tab-label';
+      pBtnLabel.textContent = getProteinName(pri);
+      pBtnEl.appendChild(pBtnLabel);
       pBtnEl.onclick = () => switchInnerTab(pi, pri + 1);
       innerBar.appendChild(pBtnEl);
 
       const pPane = document.createElement('div');
       pPane.className = `elisa-inner-tab-pane${(pri + 1) === initSub ? ' active' : ''}`;
-      pPane.appendChild(makeUploadZone(pi, pri));
       const pWrap = document.createElement('div');
       pWrap.className = 'elisa-grid-scroll';
       pWrap.appendChild(makeGrid(`protein-${pi}-${pri}`, ROW_UPR, true));
@@ -661,7 +748,10 @@ function renderPlateTabs() {
     tabCont.appendChild(pane);
 
     restoreGrid(`sample-${pi}`);
-    for (let pri = 0; pri < np; pri++) restoreGrid(`protein-${pi}-${pri}`);
+    for (let pri = 0; pri < np; pri++) {
+      restoreGrid(`protein-${pi}-${pri}`);
+      updateUploadBadge(pi, pri);
+    }
   }
 }
 
@@ -689,6 +779,7 @@ function renderAll() {
   saveAllGrids();
   renderProteinNames();
   renderPlateTabs();
+  renderUnifiedUploadZones();
 }
 
 // ── Build payload ─────────────────────────────────────────────────────────────

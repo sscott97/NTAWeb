@@ -283,6 +283,30 @@ def _run_r_in_background(file_id, excel_path, output_plot_path, r_cmd):
                     pass
 
 
+_GRAPH_LABEL_KEYS = ("Q1", "Q2", "Q3", "Q4", "S1", "S2", "S3", "S4", "S5", "S6")
+
+
+def _parse_graph_labels(raw_labels, raw_title):
+    """Parse optional custom summary-graph legend labels from the index form.
+
+    Returns (labels_dict, legend_title). Only non-blank labels for known
+    section keys are kept; an empty dict / "" means use the defaults.
+    """
+    labels = {}
+    if raw_labels and raw_labels.strip():
+        try:
+            data = json.loads(raw_labels)
+            if isinstance(data, dict):
+                for k in _GRAPH_LABEL_KEYS:
+                    v = str(data.get(k, "") or "").strip()
+                    if v:
+                        labels[k] = v[:80]
+        except (json.JSONDecodeError, ValueError, TypeError):
+            labels = {}
+    title = (raw_title or "").strip()[:80]
+    return labels, title
+
+
 @app.route("/process", methods=["POST"])
 def process():
     file = request.files["csv_file"]
@@ -295,6 +319,10 @@ def process():
     sample_ids   = request.form.get("sample_id_text", "")
     data_mode    = request.form.get("data_mode", "standard")
     assay_layout = request.form.get("assay_layout", "triplicate")
+    graph_labels, graph_legend_title = _parse_graph_labels(
+        request.form.get("graph_labels", ""),
+        request.form.get("graph_legend_title", ""),
+    )
 
     if data_mode not in ("data_only", "standard"):
         data_mode = "standard"
@@ -395,6 +423,8 @@ def process():
         "summary_plot": None,
         "plots_ready": False,
         "assay_layout": assay_layout,
+        "graph_labels": graph_labels,
+        "graph_legend_title": graph_legend_title,
     }
     session["file_id"] = file_id
 
@@ -437,6 +467,7 @@ def process():
         assay_layout,
         "true", "true",   # s5_flag, s6_flag (always on for initial render)
         s5_colour, s6_colour,
+        json.dumps(graph_labels), graph_legend_title,
     ]
 
     logger.info("R SCRIPT launching in background for %s", file_id)
@@ -1138,6 +1169,8 @@ def generate_graphs():
                 assay_layout,
                 sec_flags[4], sec_flags[5],
                 s5_colour, s6_colour,
+                json.dumps(file_info.get("graph_labels") or {}),
+                file_info.get("graph_legend_title") or "",
             ],
             check=True,
             stdout=subprocess.PIPE,
@@ -2655,6 +2688,61 @@ def elisa_preview():
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
     except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  Fixed Assay (fixed-dilution neutralisation)
+# ═══════════════════════════════════════════════════════════════════════════
+from fixed_assay import parse_plate_csv as fixed_parse_plate_csv, build_fixed_workbook
+
+
+@app.route('/fixed')
+def fixed_index():
+    return render_template('fixed_assay.html')
+
+
+@app.route('/fixed/parse_csv', methods=['POST'])
+def fixed_parse_csv():
+    f = request.files.get('file')
+    if not f:
+        return jsonify({'error': 'No file uploaded'}), 400
+    try:
+        mode, grids = fixed_parse_plate_csv(f.read())
+        logger.info("FIXED    %r  mode=%s  plates=%d", f.filename, mode, len(grids))
+        return jsonify({'mode': mode, 'plates': grids})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        logger.exception("FIXED    CSV parse failed")
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/fixed/generate', methods=['POST'])
+def fixed_generate():
+    try:
+        data     = request.get_json(force=True) or {}
+        plates   = data.get('plates') or []
+        controls = data.get('controls') or None
+        wb, n_rows = build_fixed_workbook(plates, controls, data.get('controlCount'))
+        buf = BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        title      = (data.get('title') or '').strip()
+        date_str   = (data.get('date') or '').strip()
+        safe_title = ''.join(c for c in title if c.isalnum() or c in ' _-').strip().replace(' ', '_')
+        base       = safe_title or 'Fixed_Dilution_Results'
+        name       = f'{base}_{date_str}.xlsx' if date_str else f'{base}.xlsx'
+        logger.info("FIXED    built %d plate(s), %d summary row(s)", len(plates), n_rows)
+        return send_file(
+            buf,
+            as_attachment=True,
+            download_name=name,
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+    except Exception as e:
+        logger.exception("FIXED    generate failed")
         return jsonify({'error': str(e)}), 500
 
 
