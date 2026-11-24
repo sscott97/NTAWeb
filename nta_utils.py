@@ -2,6 +2,7 @@ import os
 import json
 import csv
 import math
+import statistics
 import logging
 import openpyxl
 from openpyxl.styles import Alignment, PatternFill, Font, Border, Side
@@ -584,57 +585,122 @@ def add_default_to_final_titres(output_path, assay_mode="triplicate"):
 
 
 # ════════════════════════════════════════════════════════════════
-# Error Flagging — triplicate and titre replicate outlier detection
+# Error Flagging — replicate coefficient of variation (CV) checks
 # ════════════════════════════════════════════════════════════════
 
-def _is_outlier_in_reps(values, threshold_log2=1.0):
-    """
-    Given 2 or 3 numeric values (replicates), return a same-length list of
-    booleans indicating which are outliers (log2 fold diff > threshold), or
-    None if there are fewer than 2 valid values.
-    """
-    n_reps = len(values)
-    nums = []
-    for v in values:
-        try:
-            n = float(v)
-            nums.append(n if n > 0 else None)
-        except (ValueError, TypeError):
-            nums.append(None)
+# Replicates (raw luminescence or titres) whose %CV exceeds this are flagged.
+# Also used for NT50 vs IC50 agreement on the Titre Comparison page.
+CV_THRESHOLD_PCT = 15.0
 
-    valid_idxs = [i for i, n in enumerate(nums) if n is not None]
-    if len(valid_idxs) < 2:
+# NSC plateau check: dilutions 6 & 7 are flagged when their mean exceeds the
+# NSC mean by more than this (log2 scale — 1.0 = 2-fold). Not CV-based.
+NSC_PLATEAU_THRESHOLD_LOG2 = 1.0
+
+# Errors sheet: NSC Plateau rows record "<fold><suffix>" in the last column,
+# and a sheet with nothing flagged holds one note starting with this prefix.
+NSC_FOLD_SUFFIX = "× NSC"
+NO_ERRORS_PREFIX = "No errors detected"
+
+
+def _to_float(value):
+    """Return value as a float, or None if it is blank / non-numeric."""
+    if value is None or isinstance(value, bool):
         return None
-
-    outlier_flags = [False] * n_reps
-
-    if len(valid_idxs) >= 3:
-        for i in valid_idxs:
-            others = [nums[j] for j in valid_idxs if j != i]
-            median_others = sum(others) / len(others)
-            if median_others > 0:
-                fold_diff = abs(math.log2(nums[i] / median_others))
-                if fold_diff > threshold_log2:
-                    outlier_flags[i] = True
-    else:
-        # Exactly 2 valid values — flag both if they disagree beyond threshold
-        i0, i1 = valid_idxs[0], valid_idxs[1]
-        if abs(math.log2(nums[i0] / nums[i1])) > threshold_log2:
-            outlier_flags[i0] = True
-            outlier_flags[i1] = True
-
-    return outlier_flags if any(outlier_flags) else None
+    try:
+        num = float(value)
+    except (ValueError, TypeError):
+        return None
+    return None if math.isnan(num) else num
 
 
-# Keep legacy alias so callers that import _is_outlier_in_triple directly still work
-_is_outlier_in_triple = _is_outlier_in_reps
-
-
-def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplicate"):
+def compute_cv_pct(values):
     """
-    Scan all Plate sheets for replicate outliers in raw luminescence data
-    (rows 5-12) and in NT50/NT90 replicate values. Creates an 'Errors' sheet.
+    Coefficient of variation as a percentage: sample SD (n-1) / mean × 100.
+    Non-numeric values are ignored. Returns None when fewer than 2 numeric
+    values remain or the mean is not positive.
+    """
+    nums = [n for n in (_to_float(v) for v in values) if n is not None]
+    if len(nums) < 2:
+        return None
+    mean = sum(nums) / len(nums)
+    if mean <= 0:
+        return None
+    variance = sum((n - mean) ** 2 for n in nums) / (len(nums) - 1)
+    return math.sqrt(variance) / mean * 100
+
+
+def _furthest_from_median(nums):
+    """
+    Given replicate values (None = not usable), return the indices of the
+    replicate(s) furthest from the median. With only 2 usable values neither
+    can be singled out, so both are returned.
+    """
+    valid = [(i, n) for i, n in enumerate(nums) if n is not None]
+    if len(valid) < 3:
+        return [i for i, _ in valid]
+    median = statistics.median(n for _, n in valid)
+    max_dev = max(abs(n - median) for _, n in valid)
+    return [i for i, n in valid if abs(n - median) == max_dev]
+
+
+def compute_replicate_titre(lum, dilutions, threshold_pct):
+    """
+    Titre for one replicate column by linear interpolation, using the same
+    formula as the Excel template.
+
+      lum       — 8 luminescence values, rows 5–12 (index 7 = NSC)
+      dilutions — 8 dilution values, A5:A12
+
+      target = NSC × (1 - threshold_pct/100)   e.g. NT50 → NSC × 0.5
+      first  = first index (0–6), lowest dilution upwards, where lum > target
+               (the first crossing; later dips back below target are ignored)
+      NT     = (target - lum[first-1]) / (lum[first] - lum[first-1])
+               × (dil[first] - dil[first-1]) + dil[first-1]
+
+    Matches the template's P14/P16 cells, which hold first (1-based: the
+    last point before the crossing); 0 → ≤A5 and 7 → ≥A11.
+
+    Returns (nt, boundary_flag):
+      (value, None)  — valid interpolated titre
+      (None, "low")  — lowest dilution is already above target → titre ≤ A5
+      (None, "high") — no dilution rises above target → titre ≥ A11
+      (None, None)   — could not be calculated
+    """
+    nsc = lum[7]
+    if nsc is None or nsc <= 0:
+        return None, None
+
+    target = nsc * ((100 - threshold_pct) / 100)
+
+    # First crossing in rows 5-11 (not NSC); a missing value counts as not
+    # above target, matching N() in the template.
+    first = next((i for i in range(7) if lum[i] is not None and lum[i] > target), None)
+
+    if first is None:
+        return None, "high"
+    if first == 0:
+        return None, "low"
+
+    y1, y2 = lum[first - 1], lum[first]
+    x1, x2 = dilutions[first - 1], dilutions[first]
+    if None in (y1, y2, x1, x2) or y2 == y1:
+        return None, None
+
+    nt_val = (target - y1) / (y2 - y1) * (x2 - x1) + x1
+    return (nt_val if nt_val > 0 else None), None
+
+
+def flag_triplicate_errors(output_path, assay_mode="triplicate"):
+    """
+    Scan all Plate sheets for replicate disagreement and create an 'Errors' sheet.
     Works for both triplicate (3-rep) and duplicate (2-rep) assay modes.
+
+    A row is added when the coefficient of variation across replicates exceeds
+    CV_THRESHOLD_PCT for:
+      • raw luminescence at each dilution (rows 5-12)
+      • NT90 / NT50 replicate titres (in-range replicates only)
+    plus the NSC plateau check, which stays on a fixed fold threshold.
+
     Returns the number of errors found.
     """
     wb = openpyxl.load_workbook(output_path)
@@ -659,7 +725,7 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
     headers = [
         "Error Type", "Plate", "Section", "Pseudotype", "Sample ID",
         "Dilution / Metric", "Rep 1", "Rep 2", "Rep 3",
-        "Flagged Replicate(s)", "Log₂ Fold Diff"
+        "Flagged Replicate(s)", "CV (%)"
     ]
     errors_ws.append(headers)
     for col_idx in range(1, len(headers) + 1):
@@ -675,70 +741,50 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
 
     section_defs = get_section_defs(assay_mode)
 
-    # Build dilution labels from the first Plate sheet
-    dilution_labels = []
-    first_plate = next((sn for sn in wb.sheetnames if sn.startswith("Plate")), None)
-    if first_plate:
-        ws_fp = wb[first_plate]
-        for row in range(5, 13):
-            val = ws_fp[f'A{row}'].value
-            try:
-                num_val = float(val)
-                if num_val == 0:
-                    dilution_labels.append("NSC")
-                elif num_val >= 1000:
-                    dilution_labels.append(f"1:{int(num_val):,}")
-                elif num_val == int(num_val):
-                    dilution_labels.append(f"1:{int(num_val)}")
-                else:
-                    dilution_labels.append(str(num_val))
-            except (ValueError, TypeError):
-                dilution_labels.append(str(val) if val else f"Row {row}")
+    def _dilution_label(val, excel_row):
+        num_val = _to_float(val)
+        if num_val is None:
+            return str(val) if val else f"Row {excel_row}"
+        if num_val == 0:
+            return "NSC"
+        if num_val >= 1000:
+            return f"1:{int(num_val):,}"
+        if num_val == int(num_val):
+            return f"1:{int(num_val)}"
+        return str(num_val)
+
+    def _fmt(num):
+        return round(num) if num is not None else "—"
 
     error_count = 0
 
     def _append_error(error_type, sheet_name, sec_name, pseudotype, sample_id,
-                      metric, values, outlier_flags):
+                      metric, display_vals, flagged, deviation):
         nonlocal error_count
-        nums = []
-        for v in values:
-            try:
-                nums.append(float(v))
-            except (ValueError, TypeError):
-                nums.append(None)
-
-        valid_idxs = [i for i, n in enumerate(nums) if n is not None and outlier_flags[i]]
-        max_fold = 0.0
-        for i in valid_idxs:
-            others = [nums[j] for j in range(len(nums)) if j != i and nums[j] is not None]
-            if others:
-                med = sum(others) / len(others)
-                if med > 0:
-                    max_fold = max(max_fold, abs(math.log2(nums[i] / med)))
-
-        flagged_reps = ", ".join([f"Rep {i+1}" for i in range(len(outlier_flags)) if outlier_flags[i]])
-        display_vals = []
-        for v in values:
-            try:
-                display_vals.append(round(float(v)))
-            except (ValueError, TypeError):
-                display_vals.append("—")
+        display_vals = list(display_vals)
         # Pad to 3 columns (Rep 3 is empty for duplicate)
         while len(display_vals) < 3:
             display_vals.append("")
-
         errors_ws.append([
             error_type, sheet_name, sec_name, pseudotype, sample_id,
             metric, display_vals[0], display_vals[1], display_vals[2],
-            flagged_reps, f"{max_fold:.2f}"
+            flagged, deviation
         ])
         error_count += 1
+
+    def _rep_names(idxs):
+        return ", ".join(f"Rep {i + 1}" for i in idxs)
 
     for sheet_name in wb.sheetnames:
         if not sheet_name.startswith("Plate"):
             continue
 
         ws = wb[sheet_name]
+
+        # Dilutions A5:A12 for this plate (index 7 = NSC slot)
+        dil_cells = [ws[f"A{row}"].value for row in range(5, 13)]
+        dilutions = [_to_float(v) for v in dil_cells]
+        dilution_labels = [_dilution_label(v, row) for v, row in zip(dil_cells, range(5, 13))]
 
         for sec in section_defs:
             pt_val = ws[sec["pt_cell"]].value
@@ -749,63 +795,66 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
             sid_val = ws[sec["sid_cell"]].value
             sample_id = str(sid_val).strip() if sid_val and str(sid_val).strip() else "Unlabelled"
 
-            # Raw luminescence replicates (rows 5-12)
-            for row_idx, excel_row in enumerate(range(5, 13)):
-                values = [ws[f'{col}{excel_row}'].value for col in sec["cols"]]
-                outliers = _is_outlier_in_reps(values, threshold_log2=threshold_log2)
-                if outliers:
-                    dil_label = dilution_labels[row_idx] if row_idx < len(dilution_labels) else f"Row {excel_row}"
+            # lum[col_idx][row_idx] — luminescence per replicate column, rows 5-12
+            lum = [[_to_float(ws[f"{col}{row}"].value) for row in range(5, 13)]
+                   for col in sec["cols"]]
+
+            # Raw luminescence replicates at each dilution (rows 5-12)
+            for row_idx in range(8):
+                values = [col_vals[row_idx] for col_vals in lum]
+                cv = compute_cv_pct(values)
+                if cv is not None and cv > CV_THRESHOLD_PCT:
                     _append_error(f"Raw {rep_label}", sheet_name, sec["name"],
-                                  pseudotype, sample_id, dil_label, values, outliers)
+                                  pseudotype, sample_id, dilution_labels[row_idx],
+                                  [_fmt(v) for v in values],
+                                  _rep_names(_furthest_from_median(values)),
+                                  round(cv, 1))
 
-            # NT90 replicates
-            nt90_values = [ws[c].value for c in sec["nt90_rep_cells"]]
-            nt90_outliers = _is_outlier_in_reps(nt90_values, threshold_log2=threshold_log2)
-            if nt90_outliers:
-                _append_error("NT90 Replicate", sheet_name, sec["name"],
-                              pseudotype, sample_id, "NT90", nt90_values, nt90_outliers)
-
-            # NT50 replicates
-            nt50_values = [ws[c].value for c in sec["nt50_rep_cells"]]
-            nt50_outliers = _is_outlier_in_reps(nt50_values, threshold_log2=threshold_log2)
-            if nt50_outliers:
-                _append_error("NT50 Replicate", sheet_name, sec["name"],
-                              pseudotype, sample_id, "NT50", nt50_values, nt50_outliers)
+            # NT90 / NT50 replicate titres. Replicates outside the dilution
+            # range have no numeric titre, so the CV uses in-range replicates.
+            for threshold_pct in (90, 50):
+                reps = [compute_replicate_titre(col_vals, dilutions, threshold_pct)
+                        for col_vals in lum]
+                in_range = [nt if flag is None else None for nt, flag in reps]
+                cv = compute_cv_pct(in_range)
+                if cv is not None and cv > CV_THRESHOLD_PCT:
+                    display_vals = []
+                    for nt, flag in reps:
+                        if flag == "low" and dilutions[0] is not None:
+                            display_vals.append(f"≤{round(dilutions[0])}")
+                        elif flag == "high" and dilutions[6] is not None:
+                            display_vals.append(f"≥{round(dilutions[6])}")
+                        else:
+                            display_vals.append(_fmt(nt))
+                    _append_error(f"NT{threshold_pct} Replicate", sheet_name, sec["name"],
+                                  pseudotype, sample_id, f"NT{threshold_pct}",
+                                  display_vals,
+                                  _rep_names(_furthest_from_median(in_range)),
+                                  round(cv, 1))
 
             # NSC plateau check — dilutions 6 & 7 (Excel rows 10 & 11) should not
             # significantly exceed the NSC (row 12). Flags the dilution row if its
-            # mean across replicates is above NSC mean by more than threshold_log2.
-            nsc_row_vals = [ws[f'{col}12'].value for col in sec["cols"]]
-            nsc_nums = [float(v) for v in nsc_row_vals if v is not None]
+            # mean across replicates is above the NSC mean by more than the fixed
+            # NSC_PLATEAU_THRESHOLD_LOG2 (2-fold).
+            nsc_nums = [col_vals[7] for col_vals in lum if col_vals[7] is not None]
             mean_nsc = sum(nsc_nums) / len(nsc_nums) if nsc_nums else None
 
             if mean_nsc and mean_nsc > 0:
-                for dil_idx, excel_row in ((5, 10), (6, 11)):  # dilutions 6 and 7
-                    dil_vals = [ws[f'{col}{excel_row}'].value for col in sec["cols"]]
-                    dil_nums = [float(v) for v in dil_vals if v is not None]
+                for row_idx in (5, 6):  # dilutions 6 and 7
+                    dil_vals = [col_vals[row_idx] for col_vals in lum]
+                    dil_nums = [v for v in dil_vals if v is not None]
                     if not dil_nums:
                         continue
                     mean_dil = sum(dil_nums) / len(dil_nums)
                     if mean_dil <= mean_nsc:
                         continue
-                    fold = math.log2(mean_dil / mean_nsc)
-                    if fold <= threshold_log2:
+                    if math.log2(mean_dil / mean_nsc) <= NSC_PLATEAU_THRESHOLD_LOG2:
                         continue
-                    dil_label = dilution_labels[dil_idx] if dil_idx < len(dilution_labels) else f"Row {excel_row}"
-                    display_vals = []
-                    for v in dil_vals:
-                        try:
-                            display_vals.append(round(float(v)))
-                        except (ValueError, TypeError):
-                            display_vals.append("—")
-                    while len(display_vals) < 3:
-                        display_vals.append("")
-                    errors_ws.append([
-                        "NSC Plateau", sheet_name, sec["name"], pseudotype, sample_id,
-                        dil_label, display_vals[0], display_vals[1], display_vals[2],
-                        f"Mean vs NSC ({round(mean_nsc)})", f"{fold:.2f}"
-                    ])
-                    error_count += 1
+                    _append_error("NSC Plateau", sheet_name, sec["name"],
+                                  pseudotype, sample_id, dilution_labels[row_idx],
+                                  [_fmt(v) for v in dil_vals],
+                                  f"Mean vs NSC ({round(mean_nsc)})",
+                                  f"{mean_dil / mean_nsc:.2f}{NSC_FOLD_SUFFIX}")
 
     # Style data rows
     for row in errors_ws.iter_rows(min_row=2, max_row=errors_ws.max_row, min_col=1, max_col=len(headers)):
@@ -821,7 +870,8 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
             row[0].fill = plateau_fill
 
     if error_count == 0:
-        msg = f"No errors detected — all {rep_label.lower()}s within acceptable range and NSC plateau checks passed"
+        msg = (f"{NO_ERRORS_PREFIX} — all {rep_label.lower()}s within "
+               f"{CV_THRESHOLD_PCT:g}% CV and NSC plateau checks passed")
         errors_ws.append([msg])
         errors_ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=len(headers))
         cell = errors_ws.cell(row=2, column=1)
@@ -837,6 +887,11 @@ def flag_triplicate_errors(output_path, threshold_log2=1.0, assay_mode="triplica
     return error_count
 
 
+def is_error_row(first_cell_value):
+    """True if an Errors-sheet row holds a flagged error (not blank / the 'no errors' note)."""
+    return bool(first_cell_value) and not str(first_cell_value).startswith(NO_ERRORS_PREFIX)
+
+
 def count_errors_from_workbook(file_bytes):
     """
     Count the number of error rows in the Errors sheet without modifying the file.
@@ -846,15 +901,14 @@ def count_errors_from_workbook(file_bytes):
         wb = openpyxl.load_workbook(BytesIO(file_bytes), data_only=True)
         if "Errors" not in wb.sheetnames:
             return 0, False
-        
+
         ws = wb["Errors"]
         # Count data rows (skip header row 1)
         error_count = 0
         for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=1, max_col=1):
-            val = row[0].value
-            if val and val not in ("No errors detected — all triplicates within acceptable range",):
+            if is_error_row(row[0].value):
                 error_count += 1
-        
+
         return error_count, True
     except Exception:
         return 0, False
@@ -913,10 +967,8 @@ DEFAULT_SETTINGS = {
     "default_data_mode": "standard",
     "default_num_pseudotypes": 1,
     "default_assay_layout": "triplicate",
-    "outlier_threshold_log2": 1.0,
     "sigmoid_r2_threshold": 0.5,
     "lod_censor_include": False,
-    "comparison_disagreement_threshold": 1.0,
     "custom_templates": {},
     "presets": {
         "default": {
@@ -932,6 +984,9 @@ DEFAULT_SETTINGS = {
     "quadrants": {"Q1": True, "Q2": True, "Q3": True, "Q4": True},
 }
 
+OBSOLETE_SETTINGS = ("outlier_threshold_log2", "comparison_disagreement_threshold")
+
+
 def load_settings():
     global _settings_cache
     if _settings_cache is not None:
@@ -943,6 +998,9 @@ def load_settings():
         for key, value in DEFAULT_SETTINGS.items():
             if key not in settings:
                 settings[key] = value
+        # Migrate: drop fold-threshold settings replaced by the fixed 15% CV rule
+        for key in OBSOLETE_SETTINGS:
+            settings.pop(key, None)
         # Migrate: ensure all presets have S5/S6 keys
         preset_defaults = DEFAULT_SETTINGS["presets"]["default"]
         for preset in settings.get("presets", {}).values():

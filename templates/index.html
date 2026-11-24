@@ -25,7 +25,7 @@
 
   <!-- Page header -->
   <div class="mb-4">
-    <h2 class="text-success mb-1" style="font-size: 1.75rem;">Neutralising Titre Automator</h2>
+    <h2 class="text-center text-success mb-1" style="font-size: 1.75rem;">Neutralising Titre Automator</h2>
   </div>
 
   {% with messages = get_flashed_messages(with_categories=true) %}
@@ -261,7 +261,7 @@
     <div class="card-header d-flex align-items-center justify-content-between">
       <div class="d-flex align-items-center gap-2">
         <span>96-Well Plate Layout Preview</span>
-        <span id="csvDataBadge" style="display:none; font-size:0.65rem; background:var(--teal,#2e6b7b); color:#f5f0e4; padding:0.15em 0.5em; border-radius:3px; font-weight:600; letter-spacing:0.3px;"></span>
+        <span id="csvDataBadge" style="display:none; font-size:0.65rem; background:var(--teal,#2e6b7b); color:var(--on-accent-soft,#f5f0e4); padding:0.15em 0.5em; border-radius:3px; font-weight:600; letter-spacing:0.3px;"></span>
       </div>
       <div class="d-flex align-items-center gap-2">
         <!-- Plate navigation — only visible when >1 plate loaded -->
@@ -272,7 +272,6 @@
           <button id="plateNext" onclick="window.changePlate(1)"
             style="background:none; border:1px solid var(--border-sharp); border-radius:4px; width:26px; height:26px; cursor:pointer; font-size:0.85rem; color:var(--text-mid); line-height:1; padding:0; display:flex; align-items:center; justify-content:center; transition:border-color 0.15s, color 0.15s;">›</button>
         </div>
-        <span id="platePreviewHint" style="font-size: 0.75rem; color: var(--text-dim, #aaa);">Updates as you type</span>
       </div>
     </div>
     <div class="card-body">
@@ -352,22 +351,25 @@
         empty: { bg: '#f0f0f0', border: '#cccccc', label: '#999999' }
       },
       dark: {
-        Q1: { bg: 'rgba(220,80,70,0.14)',  border: '#c06060', label: '#f08888' },
-        Q2: { bg: 'rgba(210,170,40,0.12)', border: '#a88828', label: '#d4aa50' },
-        Q3: { bg: 'rgba(0,155,158,0.13)',  border: '#009a9d', label: '#3dbfc2' },
-        Q4: { bg: 'rgba(170,90,240,0.13)', border: '#9a60d0', label: '#c090e8' },
-        S1: { bg: 'rgba(220,80,70,0.14)',  border: '#c06060', label: '#f08888' },
-        S2: { bg: 'rgba(210,170,40,0.12)', border: '#a88828', label: '#d4aa50' },
-        S3: { bg: 'rgba(0,155,158,0.13)',  border: '#009a9d', label: '#3dbfc2' },
-        S4: { bg: 'rgba(170,90,240,0.13)', border: '#9a60d0', label: '#c090e8' },
-        S5: { bg: 'rgba(106,168,79,0.13)', border: '#5a8a3c', label: '#8dc86e' },
-        S6: { bg: 'rgba(194,123,160,0.13)',border: '#a05a80', label: '#d898c0' },
-        empty: { bg: 'rgba(255,255,255,0.04)', border: 'rgba(255,255,255,0.12)', label: 'rgba(255,255,255,0.28)' }
+        Q1: { bg: 'rgba(255,126,121,0.20)', border: '#d17471', label: '#ffb2af' },
+        Q2: { bg: 'rgba(255,212,121,0.20)', border: '#d1b271', label: '#ffe5af' },
+        Q3: { bg: 'rgba(0,145,147,0.20)', border: '#1a8283', label: '#66bdbe' },
+        Q4: { bg: 'rgba(215,131,255,0.20)', border: '#b478d1', label: '#e7b5ff' },
+        S1: { bg: 'rgba(255,126,121,0.20)', border: '#d17471', label: '#ffb2af' },
+        S2: { bg: 'rgba(255,212,121,0.20)', border: '#d1b271', label: '#ffe5af' },
+        S3: { bg: 'rgba(0,145,147,0.20)', border: '#1a8283', label: '#66bdbe' },
+        S4: { bg: 'rgba(215,131,255,0.20)', border: '#b478d1', label: '#e7b5ff' },
+        S5: { bg: 'rgba(106,168,79,0.20)', border: '#669252', label: '#a6cb95' },
+        S6: { bg: 'rgba(194,123,160,0.20)', border: '#a5728d', label: '#dab0c6' },
+        empty: { bg: 'rgba(255,255,255,0.04)', border: 'rgba(255,255,255,0.14)', label: 'rgba(255,255,255,0.32)' }
       }
     };
+    // Dark themes get translucent tints with light labels instead of the
+    // pale pastel fills, so the plate doesn't glare on a dark page.
     function getColours() {
-      var t = localStorage.getItem('nta-theme') || 'green';
-      return (t === 'theme4') ? COLOUR_SETS.dark : COLOUR_SETS.light;
+      var dark = window.ntaTheme ? window.ntaTheme.isDark()
+                                 : localStorage.getItem('nta-theme') === 'theme4';
+      return dark ? COLOUR_SETS.dark : COLOUR_SETS.light;
     }
 
     // ── Colour helpers — derive bg / border / label from a raw hex ──
@@ -387,12 +389,14 @@
         label:  _toHex(c[0]*0.68, c[1]*0.68, c[2]*0.68)
       };
     }
+    // Dark: the preset colour as a low-opacity tint, a slightly muted border,
+    // and a label lifted towards white so even a deep preset colour stays legible.
     function _deriveDark(hex) {
       var c = _hexToRgb(hex);
       return {
-        bg:     'rgba('+c[0]+','+c[1]+','+c[2]+',0.13)',
-        border: _toHex(c[0]*0.75, c[1]*0.75, c[2]*0.75),
-        label:  _toHex(Math.min(255,c[0]*1.2), Math.min(255,c[1]*1.2), Math.min(255,c[2]*1.2))
+        bg:     'rgba('+c[0]+','+c[1]+','+c[2]+',0.20)',
+        border: _toHex(c[0]*0.72+255*0.10, c[1]*0.72+255*0.10, c[2]*0.72+255*0.10),
+        label:  _toHex(c[0]*0.60+255*0.40, c[1]*0.60+255*0.40, c[2]*0.60+255*0.40)
       };
     }
 
@@ -587,9 +591,8 @@
       const block = nBlocks > 0 ? window.csvBlocks[currentPlateIndex] : null;
       const hasData = !!block;
 
-      // ── Update header badge, nav & hint ──
+      // ── Update header badge & nav ──
       const badge    = document.getElementById('csvDataBadge');
-      const hint     = document.getElementById('platePreviewHint');
       const noteEl   = document.getElementById('platePreviewNote');
       const navEl    = document.getElementById('plateNav');
       const navLabel = document.getElementById('plateNavLabel');
@@ -598,7 +601,6 @@
       if (hasData) {
         badge.style.display = 'inline';
         badge.textContent = `${nBlocks} plate${nBlocks > 1 ? 's' : ''} loaded`;
-        hint.textContent = '';
         noteEl.style.display = 'block';
         noteEl.textContent = `Showing plate ${currentPlateIndex + 1} of ${nBlocks}. All ${nBlocks} plate${nBlocks > 1 ? 's' : ''} will be processed. Dilution series updates with template changes`;
         if (nBlocks > 1) {
@@ -616,7 +618,6 @@
       } else {
         badge.style.display = 'none';
         navEl.style.display = 'none';
-        hint.textContent = 'Updates as you type';
         noteEl.style.display = 'none';
       }
 
@@ -721,6 +722,8 @@
     // Expose to global scope
     window.fetchTemplateDilutions = fetchTemplateDilutions;
     window.renderPreview = renderPreview;
+    // Repaint in the new palette if the theme is switched while the page is open
+    document.addEventListener('nta-theme-change', renderPreview);
     window.loadPresetColours = loadPresetColours;
     window.updateConfigDilutions = updateConfigDilutions;
     window.resetPlateIndex = function() { currentPlateIndex = 0; };
@@ -805,15 +808,11 @@
             {% endif %}
           </div>
 
-          <!-- Disagreement threshold -->
+          <!-- Disagreement threshold (fixed) -->
           <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;">
             <span style="font-size: 0.78rem; color: var(--text-mid, #666);">Disagreement</span>
             <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-primary, #333); font-family: monospace; white-space: nowrap;">
-              {% set cdt = settings.get('comparison_disagreement_threshold', 1.0)|float %}
-              {% if (cdt - 0.585)|abs < 0.01 %}&gt;1.5-fold
-              {% elif (cdt - 1.0)|abs < 0.01 %}&gt;2-fold
-              {% elif (cdt - 1.585)|abs < 0.01 %}&gt;3-fold
-              {% else %}&gt;4-fold{% endif %}
+              CV &gt;{{ cv_threshold_pct }}%
             </span>
           </div>
 
@@ -824,10 +823,9 @@
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; gap: 0.5rem;">
             <span style="font-size: 0.78rem; color: var(--text-mid, #666);">Error flagging</span>
             {% if settings.get('error_flagging', false) %}
-              {% set thresh = settings.get('outlier_threshold_log2', 1.0) %}
               <span style="display: inline-flex; align-items: center; gap: 0.3rem;">
                 <span style="font-size: 0.78rem; font-weight: 600; color: var(--teal, #28a745);">on</span>
-                <span style="font-size: 0.7rem; color: var(--text-dim, #999); font-family: monospace;">&middot; {{ thresh }} log₂</span>
+                <span style="font-size: 0.7rem; color: var(--text-dim, #999); font-family: monospace;">&middot; CV &gt;{{ cv_threshold_pct }}%</span>
               </span>
             {% else %}
               <span style="font-size: 0.78rem; color: var(--text-dim, #999);">off</span>

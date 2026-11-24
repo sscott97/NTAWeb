@@ -14,13 +14,14 @@ suppressPackageStartupMessages({
 args <- commandArgs(trailingOnly = TRUE)
 
 if (length(args) < 3) {
-  stop("Usage: Rscript compare_titres.R <excel_file> <ic50_csv> <output_dir> [disagreement_threshold] [assay_mode] [include_lod]")
+  stop("Usage: Rscript compare_titres.R <excel_file> <ic50_csv> <output_dir> [cv_threshold_pct] [assay_mode] [include_lod]")
 }
 
 excel_file <- args[1]
 ic50_csv   <- args[2]
 output_dir <- args[3]
-disagreement_threshold <- if (length(args) >= 4 && args[4] != "") as.numeric(args[4]) else 1.0
+# NT50 / IC50 pairs whose coefficient of variation (%) exceeds this are disagreements
+cv_threshold <- if (length(args) >= 4 && args[4] != "") as.numeric(args[4]) else 15
 assay_mode <- if (length(args) >= 5 && args[5] != "") tolower(args[5]) else "triplicate"
 include_lod <- if (length(args) >= 6) tolower(args[6]) == "true" else FALSE
 
@@ -123,7 +124,8 @@ for (sheet_name in plate_sheets) {
 
     nt50_replicates <- c()
     n_ran           <- 0L   # replicates with a valid NSC that ran the interpolation
-    n_lower_bound   <- 0L   # replicates where p16 was NA (all lum > target → <LOD)
+    n_lower_bound   <- 0L   # replicates already above target at the lowest dilution (≤A5)
+    n_upper_bound   <- 0L   # replicates never above target within the series (≥A11)
 
     for (ci in col_indices) {
       lum <- data_matrix[[ci]]  # 8 values (rows 5-12)
@@ -137,31 +139,26 @@ for (sheet_name in plate_sheets) {
       target <- nsc_value * 0.5
       nt50_val <- NA_real_
 
-      # Excel MATCH(target, B5:B12, 1): binary search (assumes ascending)
-      # Replicates Excel's exact behaviour, including on non-monotonic data
-      p16 <- NA_integer_
-      lo <- 1L; hi <- 7L
-      while (lo <= hi) {
-        mid <- as.integer((lo + hi) / 2)
-        if (!is.na(lum[mid]) && lum[mid] <= target) {
-          lo <- mid + 1L
-        } else {
-          hi <- mid - 1L
-        }
-      }
-      if (hi >= 1L) p16 <- hi
+      # First crossing, matching the template's P16 cells: the first dilution
+      # (lowest upwards, rows 5-11, not NSC) whose CPS rises above target.
+      # Later dips back below target are ignored. NA counts as not above.
+      above <- which(!is.na(lum[1:7]) & lum[1:7] > target)
 
-      if (!is.na(p16)) {
-        y1 <- lum[p16]
-        y2 <- lum[p16 + 1]   # lum[8] = NSC when p16 = 7
-        x1 <- dilutions[p16]
-        x2 <- dilutions[p16 + 1]   # dilutions[8] = 0 (NSC row) when p16 = 7
-        if (!is.na(y1) && !is.na(y2) && !is.na(x1) && !is.na(x2) && y2 != y1) {
+      if (length(above) == 0) {
+        # never rises above target → titre ≥ highest dilution (A11)
+        n_upper_bound <- n_upper_bound + 1L
+      } else if (above[1] == 1L) {
+        # already above target at the lowest dilution → titre ≤ A5
+        n_lower_bound <- n_lower_bound + 1L
+      } else {
+        first <- above[1]
+        y1 <- lum[first - 1]
+        y2 <- lum[first]
+        x1 <- dilutions[first - 1]
+        x2 <- dilutions[first]
+        if (!is.na(y1) && !is.na(x1) && !is.na(x2) && y2 != y1) {
           nt50_val <- (target - y1) / (y2 - y1) * (x2 - x1) + x1
         }
-      } else {
-        # p16 NA → all lum[1:7] > target → this replicate is below lowest dilution
-        n_lower_bound <- n_lower_bound + 1L
       }
 
       if (!is.na(nt50_val)) {
@@ -173,8 +170,13 @@ for (sheet_name in plate_sheets) {
     if (length(nt50_replicates) > 0) {
       nt50_avg   <- round(mean(nt50_replicates))
       nt50_label <- as.character(nt50_avg)
-    } else if (n_ran > 0L && n_lower_bound == n_ran) {
-      # Every valid replicate was below the lowest dilution (A5)
+    } else if (n_upper_bound > 0L && n_upper_bound > n_lower_bound) {
+      # No in-range replicates; mostly above the highest dilution (A11).
+      # Same tie-break as the template's average cells.
+      nt50_avg   <- NA_real_
+      nt50_label <- paste0(">", if (!is.na(dilutions[7])) dilutions[7] else "ULOD")
+    } else if (n_lower_bound > 0L) {
+      # No in-range replicates; below the lowest dilution (A5)
       nt50_avg   <- NA_real_
       nt50_label <- paste0("<", if (!is.na(dilutions[1])) dilutions[1] else "LOD")
     } else {
@@ -268,7 +270,9 @@ if (!any(!is.na(merged_all$IC50_Titre))) {
            Virus, Sample, IC50_Titre, Quality, Lower, Upper, Slope, IC50, LOD_Flag)
 }
 
-# Compute fold-difference columns for all rows (NA where IC50 is missing)
+# Compute agreement columns for all rows (NA where IC50 is missing).
+# cv_percent is the coefficient of variation of the two titres:
+#   sample SD / mean x 100, which for a pair reduces to sqrt(2) * |a - b| / (a + b) x 100
 merged_all <- merged_all %>%
   mutate(
     IC50_label = ifelse(!is.na(IC50_Titre), as.character(round(IC50_Titre)), NA_character_),
@@ -276,14 +280,12 @@ merged_all <- merged_all %>%
       !is.na(NT50_numeric) & NT50_numeric > 0, log10(NT50_numeric), NA_real_),
     log10_IC50 = ifelse(
       !is.na(IC50_Titre)   & IC50_Titre   > 0, log10(IC50_Titre),   NA_real_),
-    log2_fold_difference = ifelse(
+    cv_percent = ifelse(
       !is.na(NT50_numeric) & NT50_numeric > 0 &
       !is.na(IC50_Titre)   & IC50_Titre   > 0,
-      log2(NT50_numeric / IC50_Titre), NA_real_),
-    abs_log2_fold_difference = abs(log2_fold_difference),
-    disagreement = ifelse(
-      !is.na(log2_fold_difference),
-      abs_log2_fold_difference > disagreement_threshold, NA)
+      sqrt(2) * abs(NT50_numeric - IC50_Titre) / (NT50_numeric + IC50_Titre) * 100,
+      NA_real_),
+    disagreement = ifelse(!is.na(cv_percent), cv_percent > cv_threshold, NA)
   )
 
 # Valid pairs only — used for statistics and plotting
@@ -322,10 +324,15 @@ if (nrow(merged_data) > 0) {
   has_multi_pt <- length(unique(merged_data$Pseudotype)) > 1 && nrow(pt_stats) > 0
 
   top_mismatches <- merged_data %>%
-    arrange(desc(abs_log2_fold_difference)) %>%
+    arrange(desc(cv_percent)) %>%
     head(5) %>%
     select(Plate, Quadrant, Sample = Sample_ID, Virus = Pseudotype, NT50 = NT50_numeric,
-           IC50_Titre, Log2_Fold_Difference = log2_fold_difference, Quality)
+           IC50_Titre, CV_Percent = cv_percent, Quality)
+
+  agreement_labels <- c(
+    "FALSE" = sprintf("Agreement (CV \u2264%g%%)", cv_threshold),
+    "TRUE"  = sprintf("Disagreement (CV >%g%%)", cv_threshold)
+  )
 
   stats <- data.frame(
     n_samples            = nrow(merged_data),
@@ -336,7 +343,8 @@ if (nrow(merged_data) > 0) {
     r_squared            = r_squared,
     n_disagreements      = sum(merged_data$disagreement),
     percent_disagreement = 100 * mean(merged_data$disagreement),
-    median_abs_log2_fold = median(merged_data$abs_log2_fold_difference)
+    cv_threshold_percent = cv_threshold,
+    median_cv_percent    = median(merged_data$cv_percent)
   )
 
   # ── Static Plot (PNG) ──────────────────────────────────────────────────────
@@ -359,7 +367,7 @@ if (nrow(merged_data) > 0) {
     ) +
     scale_color_manual(
       values = c("FALSE" = "#3498db", "TRUE" = "#e74c3c"),
-      labels = c("FALSE" = "Agreement (\u22642-fold)", "TRUE" = "Disagreement (>2-fold)"),
+      labels = agreement_labels,
       name = ""
     ) +
     annotation_logticks() +
@@ -409,13 +417,11 @@ if (nrow(merged_data) > 0) {
     "<b>Pseudotype:</b> ", merged_data$Pseudotype, "<br>",
     "<b>NT50:</b> ", round(merged_data$NT50_numeric, 1), "<br>",
     "<b>IC50:</b> ", round(merged_data$IC50_Titre, 1), "<br>",
-    "<b>Log\u2082 Fold Diff:</b> ", round(merged_data$log2_fold_difference, 2), "<br>",
+    "<b>CV:</b> ", round(merged_data$cv_percent, 1), "%<br>",
     "<b>Quality:</b> ", merged_data$Quality
   )
 
-  disagreement_label <- ifelse(merged_data$disagreement,
-                               "Disagreement (>2-fold)",
-                               "Agreement (\u22642-fold)")
+  disagreement_label <- unname(agreement_labels[as.character(merged_data$disagreement)])
   legend_label <- paste0(merged_data$Pseudotype, " - ", disagreement_label)
 
   x_range <- seq(log10(min(merged_data$NT50_numeric)),
@@ -527,7 +533,7 @@ if (nrow(merged_data) > 0) {
       `Sigmoid Quality` = Quality,
       log10_NT50,
       log10_IC50,
-      log2_fold_difference,
+      cv_percent,
       disagreement
     )
 

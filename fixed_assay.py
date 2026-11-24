@@ -179,7 +179,10 @@ def _quote(name):
 
 def build_fixed_workbook(plates, controls=None, control_count=None):
     """
-    plates: [{"name": str, "layout": 8x12, "data": 8x12}, ...]
+    plates: [{"name": str, "layout": 8x12, "data": 8x12, "pseudotype": str|None}, ...]
+            One entry per output sheet. With pseudotypes, the page sends one
+            entry per plate x pseudotype (e.g. "P1 A", "P1 B", ...), each
+            sharing that plate's layout.
     controls: control names, excluded from the Summary sheet wherever they
               appear (case-insensitive).
     control_count: number of leading pair positions (A1+A2, B1+B2, ...) that
@@ -209,12 +212,17 @@ def build_fixed_workbook(plates, controls=None, control_count=None):
         ws.sheet_view.zoomScale = tmpl.sheet_view.zoomScale
         ws.freeze_panes = None
         _fill_plate(ws, p.get("layout"), p.get("data"))
-        sheets.append((ws, p.get("layout") or []))
+        sheets.append((ws, p.get("layout") or [], _clean(p.get("pseudotype"))))
     wb.remove(tmpl)
 
     # ── Summary sheet ──
+    # A Pseudotype column is added when any sheet belongs to a pseudotype
+    # (each plate layout duplicated once per pseudotype).
+    has_pt = any(pt for _, _, pt in sheets)
     ss = wb.create_sheet("Summary", 0)
-    headers = ["Plate", "Sample", "% infection", "%neutralisation"]
+    headers = ["Plate"] + (["Pseudotype"] if has_pt else []) + ["Sample", "% infection", "%neutralisation"]
+    widths = (14,) + ((12,) if has_pt else ()) + (22, 14, 17)
+    off = 1 if has_pt else 0
     for c, h in enumerate(headers, start=1):
         cell = ss.cell(row=1, column=c, value=h)
         cell.font = copy(header_cell.font)
@@ -223,7 +231,7 @@ def build_fixed_workbook(plates, controls=None, control_count=None):
         cell.alignment = Alignment(horizontal="center")
 
     out_r = 2
-    for ws, layout in sheets:
+    for ws, layout, pt in sheets:
         q = _quote(ws.title)
         for g in range(6):
             for i in range(8):
@@ -237,16 +245,18 @@ def build_fixed_workbook(plates, controls=None, control_count=None):
                     continue
                 src = RESULT_TOP + g * 8 + i
                 ss.cell(row=out_r, column=1, value=ws.title)
-                ss.cell(row=out_r, column=2, value=f"={q}!V{src}")
-                ss.cell(row=out_r, column=3, value=f"={q}!W{src}").number_format = "0.00"
-                ss.cell(row=out_r, column=4, value=f"={q}!X{src}").number_format = "0.00"
+                if has_pt:
+                    ss.cell(row=out_r, column=2, value=pt)
+                ss.cell(row=out_r, column=2 + off, value=f"={q}!V{src}")
+                ss.cell(row=out_r, column=3 + off, value=f"={q}!W{src}").number_format = "0.00"
+                ss.cell(row=out_r, column=4 + off, value=f"={q}!X{src}").number_format = "0.00"
                 out_r += 1
 
-    for c, w in zip(range(1, 5), (14, 22, 14, 17)):
+    for c, w in enumerate(widths, start=1):
         ss.column_dimensions[get_column_letter(c)].width = w
     ss.freeze_panes = "A2"
     if out_r > 2:
-        ss.auto_filter.ref = f"A1:D{out_r - 1}"
+        ss.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{out_r - 1}"
 
     for ws in wb.worksheets:
         ws.sheet_view.tabSelected = False

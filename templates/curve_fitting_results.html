@@ -134,7 +134,7 @@
       <div style="
         background: var(--bg-raised, #f8f9fa);
         border: 1px solid var(--border, #dee2e6);
-        border-left: 4px solid #28a745;
+        border-left: 4px solid var(--status-ok, #28a745);
         border-radius: 4px;
         padding: 0.85rem 1.25rem;
         margin-bottom: 1.25rem;
@@ -158,7 +158,7 @@
       <div style="
         background: var(--bg-raised, #f8f9fa);
         border: 1px solid var(--border, #dee2e6);
-        border-left: 4px solid #28a745;
+        border-left: 4px solid var(--status-ok, #28a745);
         border-radius: 4px;
         padding: 0.85rem 1.25rem;
         margin-bottom: 1.25rem;
@@ -209,7 +209,7 @@
       <div style="
         background: var(--bg-raised, #f8f9fa);
         border: 1px solid var(--border, #dee2e6);
-        border-left: 4px solid #28a745;
+        border-left: 4px solid var(--status-ok, #28a745);
         border-radius: 4px;
         padding: 0.85rem 1.25rem;
         margin-bottom: 1.5rem;
@@ -230,7 +230,7 @@
       <div style="
         background: var(--bg-raised, #f8f9fa);
         border: 1px solid var(--border, #dee2e6);
-        border-left: 4px solid #28a745;
+        border-left: 4px solid var(--status-ok, #28a745);
         border-radius: 4px;
         padding: 0.85rem 1.25rem;
         margin-bottom: 1.25rem;
@@ -248,7 +248,7 @@
         Samples that resulted in an R² &lt; 0.5 were reported as <strong>Outside Limit of Detection (LOD)</strong>, given NA vaues and exluded from generated graphs.
       </p>
       <p style="margin-bottom: 0;">
-        A quality flag of <strong style="color: #e74c3c;">"Unstable"</strong> was assigned when any fitted parameter reached its upper or lower bound constraint, indicating the code couldnt not find a well-defined solution within the bounded parameter space. All other successful fits were flagged as <strong style="color: #3498db;">"Good"</strong>. Unstable fits should be interpreted with caution, as the resulting IC50 and titre values may not reliably represent the true neutralising activity of the sample.
+        A quality flag of <strong style="color: var(--status-bad, #e74c3c);">"Unstable"</strong> was assigned when any fitted parameter reached its upper or lower bound constraint, indicating the code couldnt not find a well-defined solution within the bounded parameter space. All other successful fits were flagged as <strong style="color: var(--status-info, #3498db);">"Good"</strong>. Unstable fits should be interpreted with caution, as the resulting IC50 and titre values may not reliably represent the true neutralising activity of the sample.
       </p>
 
     </div>
@@ -564,10 +564,10 @@ fetch("{{ url_for('download_sigmoid', fitting_id=fitting_id, filename=ic50_filen
     const titreMax   = titreValues.length ? Math.max(...titreValues) : null;
     const medTitre   = medianOf(titreValues);
 
-    const r2Color    = medR2 !== null ? (medR2 >= 0.7 ? '#28a745' : medR2 >= 0.5 ? '#f39c12' : '#e74c3c') : 'var(--text-dim,#888)';
+    const r2Color    = medR2 !== null ? (medR2 >= 0.7 ? 'var(--status-ok, #28a745)' : medR2 >= 0.5 ? 'var(--status-warn, #f39c12)' : 'var(--status-bad, #e74c3c)') : 'var(--text-dim,#888)';
     const convRatio  = total > 0 ? titresObtained / total : 0;
-    const convColor  = convRatio >= 0.7 ? '#28a745' : convRatio >= 0.5 ? '#f39c12' : '#e74c3c';
-    const upColor    = meanUpper !== null ? (meanUpper >= 90 ? '#28a745' : meanUpper >= 75 ? '#f39c12' : '#e74c3c') : 'var(--text-dim,#888)';
+    const convColor  = convRatio >= 0.7 ? 'var(--status-ok, #28a745)' : convRatio >= 0.5 ? 'var(--status-warn, #f39c12)' : 'var(--status-bad, #e74c3c)';
+    const upColor    = meanUpper !== null ? (meanUpper >= 90 ? 'var(--status-ok, #28a745)' : meanUpper >= 75 ? 'var(--status-warn, #f39c12)' : 'var(--status-bad, #e74c3c)') : 'var(--text-dim,#888)';
 
     function metricCell(value, label, sub, color, subColor) {
       subColor = subColor || 'var(--text-dim,#888)';
@@ -589,8 +589,8 @@ fetch("{{ url_for('download_sigmoid', fitting_id=fitting_id, filename=ic50_filen
     // ── Row 1: Sample Overview ───────────────────────────────────
     html += '<div class="col-12"><div class="row g-2">';
     html += '<div class="col-4">' + metricCell(total,          'Total Samples',   null,                                   'var(--text-primary,#222)') + '</div>';
-    html += '<div class="col-4">' + metricCell(titresObtained, 'Titres Obtained', pct(titresObtained, total) + '% of samples', '#28a745', convColor) + '</div>';
-    html += '<div class="col-4">' + metricCell(noTitre,        'No Titre',        pct(noTitre, total)        + '% of samples', '#e74c3c') + '</div>';
+    html += '<div class="col-4">' + metricCell(titresObtained, 'Titres Obtained', pct(titresObtained, total) + '% of samples', 'var(--status-ok, #28a745)', convColor) + '</div>';
+    html += '<div class="col-4">' + metricCell(noTitre,        'No Titre',        pct(noTitre, total)        + '% of samples', 'var(--status-bad, #e74c3c)') + '</div>';
     html += '</div></div>';
 
     // ── Row 2: Fit Quality (5 categories) ───────────────────────
@@ -611,12 +611,12 @@ fetch("{{ url_for('download_sigmoid', fitting_id=fitting_id, filename=ic50_filen
       'R² Range', 'min – max', 'var(--text-mid,#555)') + '</div>';
     html += '<div class="col-4">' + metricCell(
       meanUpper !== null ? meanUpper.toFixed(1) + '%' : 'N/A',
-      'Mean Upper Plateau', 'target ~100%', '#28a745', upColor) + '</div>';
+      'Mean Upper Plateau', 'target ~100%', 'var(--status-ok, #28a745)', upColor) + '</div>';
 
     // ── Row 4: Titre Statistics ──────────────────────────────────
     if (titreValues.length > 0) {
       html += sectionLabel('Titre Statistics');
-      html += '<div class="col-4">' + metricCell(fmtTitre(gmt),      'Geom. Mean Titre', 'GMT',       '#28a745') + '</div>';
+      html += '<div class="col-4">' + metricCell(fmtTitre(gmt),      'Geom. Mean Titre', 'GMT',       'var(--status-ok, #28a745)') + '</div>';
       html += '<div class="col-4">' + metricCell(
         fmtTitre(titreMin) + ' – ' + fmtTitre(titreMax), 'Titre Range', 'min – max', 'var(--text-mid,#555)') + '</div>';
       html += '<div class="col-4">' + metricCell(fmtTitre(medTitre), 'Median Titre',     null,        'var(--text-mid,#555)') + '</div>';

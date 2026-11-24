@@ -1,4 +1,4 @@
-/* NTA Web App — Standard */
+/* NTA Web App — Standard (light palette + dark palette, one set of rules) */
 @import url('https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap');
 
 
@@ -60,6 +60,302 @@
 
   --ease:         cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --dur:          0.18s;
+
+  /* ── Component colours ───────────── */
+  /* Every colour a rule or template needs beyond the core palette is named
+     here, so the dark palette further down can swap it without touching a
+     single layout rule. Values are the literals that were used before. */
+
+  --on-accent:          #ffffff;                    /* text on an accent fill */
+  --on-accent-soft:     #f5f0e4;
+  --on-danger:          #ffffff;
+  --nav-bg:             #ffffff;
+  --input-focus-bg:     #ffffff;
+  --control-checked:    var(--teal-dim);            /* checked checkbox / switch */
+  --teal-a25:           rgba(74, 122, 155, 0.25);
+  --teal-a10:           rgba(74, 122, 155, 0.10);
+  --teal-a08:           rgba(74, 122, 155, 0.08);
+  --teal-a06:           rgba(74, 122, 155, 0.06);
+  --scrim:              rgba(244, 246, 248, 0.88);  /* processing overlay */
+  --scrim-soft:         rgba(244, 246, 248, 0.75);  /* confirm dialog backdrop */
+  --glass-bg:           rgba(255, 255, 255, 0.95);
+  --skeleton-shine:     linear-gradient(90deg, rgba(255,255,255,0) 0, rgba(255,255,255,0.4) 20%, rgba(255,255,255,0.6) 60%, rgba(255,255,255,0));
+
+  --alert-success-bg:   #f0f7f2;
+  --alert-success-line: #a8c8b4;
+  --alert-danger-bg:    #fdf3f2;
+  --alert-danger-line:  #d4a8a4;
+  --alert-warning-bg:   #fdf6ec;
+  --alert-warning-line: #d4bf98;
+
+  /* ── Template colours ────────────── */
+  /* Used from inline styles / page <style> blocks as var(--x, fallback). */
+
+  --bg-subtle:          #f8f9fa;                    /* table heads, chips, boxes */
+  --line-subtle:        #dee2e6;
+  --ink-strong:         #212529;
+  --ink-body:           #555555;
+  --ink-note:           #666666;
+
+  --status-ok:          #28a745;
+  --status-warn:        #f39c12;
+  --status-bad:         #e74c3c;
+  --status-bad-deep:    #c0392b;
+  --status-alert:       #e67e22;
+  --status-info:        #3498db;
+
+  --row-plateau-bg:     #fef3e8;                    /* flagged-outlier rows */
+  --row-raw-bg:         #fffbec;
+  --row-error-bg:       #fff5f5;
+
+  --toggle-on:          #28a745;
+  --toggle-off:         #bbbbbb;
+
+  --chart-grid:         rgba(120, 100, 65, 0.13);   /* box-plot canvas */
+  --chart-grid-minor:   rgba(120, 100, 65, 0.05);
+  --chart-axis:         #7a6e60;
+  --chart-label:        #6b6055;
+  --chart-muted:        #999999;
+
+  --well-pos-bg:        rgba(40, 167, 69, 0.09);    /* ELISA / Fixed Assay control wells */
+  --well-neg-bg:        rgba(220, 53, 69, 0.08);
+  --well-nsc-bg:        rgba(163, 113, 247, 0.12);
+  --well-ctrl-bg:       rgba(46, 155, 174, 0.09);
+  --well-focus-bg:      rgba(255, 255, 255, 0.8);   /* control well while being edited */
+  --violet-ink:         #7c4dcc;
+
+  --pm-control-bg:      #c8dcff;                    /* plate mapper wells */
+  --pm-control-ink:     #0d2d6e;
+  --pm-sample-bg:       #b6f0b2;
+  --pm-sample-ink:      #0e3d0a;
+  --pm-group-ink:       #1a2a3a;
+
+  --tint-mint-bg:       #f0f9f4;                    /* help page call-outs */
+  --tint-amber-bg:      #fff3cd;
+  --tint-amber-line:    #ffc107;
+  --tint-amber-ink:     #856404;
+  --tint-blue-bg:       #e7f3ff;
+  --tint-blue-line:     #2196F3;
+  --tint-blue-ink:      #1565C0;
+  --tint-purple-bg:     #f3e5f5;
+  --tint-purple-line:   #9C27B0;
+  --tint-purple-ink:    #6A1B9A;
+  --tint-green-bg:      #e8f5e9;
+  --tint-green-line:    #4CAF50;
+  --tint-green-ink:     #2E7D32;
+  --tint-yellow-bg:     #fff8e1;
+  --tint-yellow-line:   #ffeb3b;
+  --tint-orange-ink:    #f57c00;
+  --tint-orange-ink-2:  #e65100;
+}
+
+
+/* ═══════════════════════════════════════════════════════
+   DARK PALETTE
+   ───────────────────────────────────────────────────────
+   Active when <html data-theme="dark"> (set by the script in
+   layout.html). This block redefines colour tokens ONLY —
+   every size, font, radius, spacing and transition comes from
+   the rules below, which are shared with the light palette, so
+   the two can never drift apart structurally.
+
+   Surfaces follow Material's dark-theme guidance: a #121212
+   base, with elevation expressed as progressively lighter
+   greys; text at ~87% / 60% / 38% white; accent and status
+   colours desaturated so they don't vibrate on a dark ground.
+
+   :where() keeps specificity equal to plain :root, so a user's
+   saved customisations (injected later as :root{…}) still win.
+   ═══════════════════════════════════════════════════════ */
+
+:root:where([data-theme="dark"]) {
+
+  color-scheme: dark;                 /* native controls, pickers, scrollbars */
+
+  /* ── Surfaces (elevation = lighter) ─ */
+
+  --bg-base:      #121212;            /* page                       0dp */
+  --bg-surface:   #1e1e1e;            /* cards, inputs, nav         1dp */
+  --bg-raised:    #242424;            /* card headers, table heads  3dp */
+  --bg-hover:     #2c2c2c;            /* hover fills                6dp */
+  --bg-inset:     #181818;            /* recessed wells / graph bed     */
+
+  /* ── Accent — the Standard slate-blue, lightened & softened ─ */
+
+  --teal:         #8bb4d0;
+  --teal-dim:     #abcde3;            /* emphasis: reads lighter on dark */
+  --teal-glow:    rgba(139, 180, 208, 0.24);
+  --teal-pale:    rgba(139, 180, 208, 0.10);
+  --teal-ink:     rgba(139, 180, 208, 0.45);
+
+  /* ── Typography ─────────────────── */
+
+  --text-primary: #e3e3e3;
+  --text-mid:     #b0b0b0;
+  --text-dim:     #8a8a8a;
+  --text-faint:   #666666;
+
+  /* ── Borders ────────────────────── */
+
+  --border:       rgba(255, 255, 255, 0.09);
+  --border-sharp: rgba(255, 255, 255, 0.16);
+
+  /* ── Status colours ─────────────── */
+
+  --danger:       #e57373;
+  --warning:      #d9a94e;
+  --info:         #8bb4d0;
+  --success-soft: #1d2a22;
+
+  /* ── Shadows ────────────────────── */
+
+  --shadow-xs:    0 1px 2px rgba(0, 0, 0, 0.30);
+  --shadow-sm:    0 1px 4px rgba(0, 0, 0, 0.36);
+  --shadow-md:    0 4px 14px rgba(0, 0, 0, 0.44);
+  --shadow-lg:    0 10px 30px rgba(0, 0, 0, 0.55);
+
+  /* ── Component colours ───────────── */
+
+  --on-accent:          #121212;
+  --on-accent-soft:     #121212;
+  --on-danger:          #121212;
+  --nav-bg:             #1e1e1e;
+  --input-focus-bg:     #1e1e1e;
+  --control-checked:    #5a8cb0;      /* mid-tone so the white knob / tick stays visible */
+  --teal-a25:           rgba(139, 180, 208, 0.25);
+  --teal-a10:           rgba(139, 180, 208, 0.12);
+  --teal-a08:           rgba(139, 180, 208, 0.10);
+  --teal-a06:           rgba(139, 180, 208, 0.08);
+  --scrim:              rgba(18, 18, 18, 0.88);
+  --scrim-soft:         rgba(10, 10, 10, 0.78);
+  --glass-bg:           rgba(30, 30, 30, 0.95);
+  --skeleton-shine:     linear-gradient(90deg, rgba(255,255,255,0) 0, rgba(255,255,255,0.04) 20%, rgba(255,255,255,0.07) 60%, rgba(255,255,255,0));
+
+  --alert-success-bg:   #1b2a22;
+  --alert-success-line: #3f5f4c;
+  --alert-danger-bg:    #2e1f1e;
+  --alert-danger-line:  #6e4541;
+  --alert-warning-bg:   #2d2619;
+  --alert-warning-line: #6e5c38;
+
+  /* ── Template colours ────────────── */
+
+  --bg-subtle:          #242424;
+  --line-subtle:        rgba(255, 255, 255, 0.14);
+  --ink-strong:         #e3e3e3;
+  --ink-body:           #b0b0b0;
+  --ink-note:           #9a9a9a;
+
+  --status-ok:          #66bb6a;
+  --status-warn:        #f2b24d;
+  --status-bad:         #f0766b;
+  --status-bad-deep:    #f28b82;
+  --status-alert:       #f0995a;
+  --status-info:        #64b5f6;
+
+  --row-plateau-bg:     rgba(230, 126, 34, 0.14);
+  --row-raw-bg:         rgba(241, 196, 15, 0.10);
+  --row-error-bg:       rgba(231, 76, 60, 0.13);
+
+  --toggle-on:          #3fae5a;
+  --toggle-off:         #5a5a5a;
+
+  --chart-grid:         rgba(255, 255, 255, 0.10);
+  --chart-grid-minor:   rgba(255, 255, 255, 0.04);
+  --chart-axis:         #a3a3a3;
+  --chart-label:        #c8c8c8;
+  --chart-muted:        #7d7d7d;
+
+  --well-pos-bg:        rgba(76, 190, 105, 0.17);
+  --well-neg-bg:        rgba(235, 90, 100, 0.16);
+  --well-nsc-bg:        rgba(163, 113, 247, 0.20);
+  --well-ctrl-bg:       rgba(70, 180, 200, 0.16);
+  --well-focus-bg:      rgba(255, 255, 255, 0.10);
+  --violet-ink:         #b9a0f5;
+
+  --pm-control-bg:      rgba(110, 160, 255, 0.24);
+  --pm-control-ink:     #b5cdff;
+  --pm-sample-bg:       rgba(110, 210, 105, 0.20);
+  --pm-sample-ink:      #aee5aa;
+  --pm-group-ink:       #1a2a3a;      /* group wells are re-tinted in plate_mapper.html; this is the no-color-mix() fallback */
+
+  --tint-mint-bg:       #1b2a22;
+  --tint-amber-bg:      #2e2816;
+  --tint-amber-line:    #8a7326;
+  --tint-amber-ink:     #e9cc7c;
+  --tint-blue-bg:       #17232f;
+  --tint-blue-line:     #4a9fe6;
+  --tint-blue-ink:      #9cc8f2;
+  --tint-purple-bg:     #271c2b;
+  --tint-purple-line:   #b266c4;
+  --tint-purple-ink:    #d7addf;
+  --tint-green-bg:      #1a281c;
+  --tint-green-line:    #5cb860;
+  --tint-green-ink:     #a3d6a7;
+  --tint-yellow-bg:     #2a2616;
+  --tint-yellow-line:   #6b6223;
+  --tint-orange-ink:    #f5a964;
+  --tint-orange-ink-2:  #e9a67c;
+
+  /* ── Bootstrap's own palette, pointed at ours ── */
+  /* (data-bs-theme="dark" is set alongside data-theme, which flips
+     Bootstrap's component colours; these keep them on our greys.) */
+
+  --bs-body-color:               var(--text-primary);
+  --bs-body-color-rgb:           227, 227, 227;
+  --bs-body-bg:                  var(--bg-surface);
+  --bs-body-bg-rgb:              30, 30, 30;
+  --bs-emphasis-color:           #ffffff;
+  --bs-emphasis-color-rgb:       255, 255, 255;
+  --bs-secondary-color:          var(--text-mid);
+  --bs-secondary-color-rgb:      176, 176, 176;
+  --bs-secondary-bg:             var(--bg-hover);
+  --bs-secondary-bg-rgb:         44, 44, 44;
+  --bs-tertiary-color:           var(--text-dim);
+  --bs-tertiary-color-rgb:       138, 138, 138;
+  --bs-tertiary-bg:              var(--bg-raised);
+  --bs-tertiary-bg-rgb:          36, 36, 36;
+  --bs-border-color:             var(--border-sharp);
+  --bs-border-color-translucent: var(--border-sharp);
+}
+
+/* Bootstrap components that carry their own hard-coded colours.
+   Colour-only overrides — nothing here changes size or shape. */
+
+:root[data-theme="dark"] .btn-outline-primary {
+  --bs-btn-color: #7fb0f5;
+  --bs-btn-border-color: #7fb0f5;
+  --bs-btn-hover-color: #121212;
+  --bs-btn-hover-bg: #7fb0f5;
+  --bs-btn-hover-border-color: #7fb0f5;
+  --bs-btn-active-color: #121212;
+  --bs-btn-active-bg: #7fb0f5;
+  --bs-btn-active-border-color: #7fb0f5;
+  --bs-btn-disabled-color: #7fb0f5;
+  --bs-btn-disabled-border-color: #7fb0f5;
+}
+
+:root[data-theme="dark"] .btn-outline-danger {
+  --bs-btn-color: var(--danger);
+  --bs-btn-border-color: var(--danger);
+  --bs-btn-hover-color: #121212;
+  --bs-btn-hover-bg: var(--danger);
+  --bs-btn-hover-border-color: var(--danger);
+  --bs-btn-active-color: #121212;
+  --bs-btn-active-bg: var(--danger);
+  --bs-btn-active-border-color: var(--danger);
+  --bs-btn-disabled-color: var(--danger);
+  --bs-btn-disabled-border-color: var(--danger);
+}
+
+:root[data-theme="dark"] .table {
+  --bs-table-striped-bg: rgba(255, 255, 255, 0.04);
+  --bs-table-active-bg:  rgba(255, 255, 255, 0.08);
+  --bs-table-hover-bg:   rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="dark"] .form-check-input:not(:checked) {
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
 
@@ -126,7 +422,7 @@ code, pre, .font-mono {
    ═══════════════════════════════════════════════════════ */
 
 .navbar {
-  background: #ffffff !important;
+  background: var(--nav-bg) !important;
   border-bottom: 1px solid var(--border-sharp) !important;
   box-shadow: var(--shadow-sm);
   padding-top: 0.6rem;
@@ -238,7 +534,7 @@ select:focus,
 .form-control:focus {
   border-color: var(--teal);
   box-shadow: var(--shadow-glow);
-  background: #ffffff;
+  background: var(--input-focus-bg);
   outline: none;
 }
 
@@ -283,14 +579,15 @@ input[type="file"]::file-selector-button:hover {
 .btn-success {
   background: var(--teal);
   border: 1px solid var(--teal-dim);
-  color: #ffffff;
+  color: var(--on-accent);
+  --bs-btn-hover-color: var(--on-accent);   /* Bootstrap re-applies its own text colour on :hover */
 }
 
 .btn-primary:hover,
 .btn-success:hover {
   background: var(--teal-dim);
   border-color: var(--teal-dim);
-  box-shadow: 0 2px 8px rgba(74, 122, 155, 0.25);
+  box-shadow: 0 2px 8px var(--teal-a25);
 }
 
 .btn-primary:active,
@@ -341,7 +638,7 @@ input[type="file"]::file-selector-button:hover {
 
 .btn-danger:hover {
   background: var(--danger);
-  color: #ffffff;
+  color: var(--on-danger);
 }
 
 .btn-sm {
@@ -361,9 +658,9 @@ input[type="file"]::file-selector-button:hover {
   font-size: 0.9rem;
 }
 
-.alert-success { background: #f0f7f2; border-color: #a8c8b4; border-left: 3px solid var(--teal); }
-.alert-danger  { background: #fdf3f2; border-color: #d4a8a4; border-left: 3px solid var(--danger); }
-.alert-warning { background: #fdf6ec; border-color: #d4bf98; border-left: 3px solid var(--warning); }
+.alert-success { background: var(--alert-success-bg); border-color: var(--alert-success-line); border-left: 3px solid var(--teal); }
+.alert-danger  { background: var(--alert-danger-bg); border-color: var(--alert-danger-line); border-left: 3px solid var(--danger); }
+.alert-warning { background: var(--alert-warning-bg); border-color: var(--alert-warning-line); border-left: 3px solid var(--warning); }
 
 
 /* ═══════════════════════════════════════════════════════
@@ -410,7 +707,7 @@ input[type="file"]::file-selector-button:hover {
 
 .badge.bg-success {
   background: var(--teal-dim) !important;
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 
@@ -453,14 +750,14 @@ input[type="file"]::file-selector-button:hover {
 
 .upload-dropzone--dragover {
   border-color: var(--teal) !important;
-  background: rgba(74,122,155,0.10) !important;
+  background: var(--teal-a10) !important;
   box-shadow: 0 0 0 3px var(--teal-glow);
 }
 
 .upload-dropzone--has-file {
   border-style: solid;
   border-color: var(--teal);
-  background: rgba(74,122,155,0.06);
+  background: var(--teal-a06);
 }
 
 .upload-dropzone:focus-visible {
@@ -476,8 +773,8 @@ input[type="file"]::file-selector-button:hover {
 ::placeholder { color: var(--text-faint) !important; }
 
 .form-check-input:checked {
-  background-color: var(--teal-dim);
-  border-color: var(--teal-dim);
+  background-color: var(--control-checked);
+  border-color: var(--control-checked);
 }
 
 .list-group-item {
@@ -564,13 +861,13 @@ label[style*="cursor: pointer"] { color: var(--text-primary) !important; }
   content: ""; position: absolute;
   top: 0; right: 0; bottom: 0; left: 0;
   transform: translateX(-100%);
-  background-image: linear-gradient(90deg, rgba(255,255,255,0) 0, rgba(255,255,255,0.4) 20%, rgba(255,255,255,0.6) 60%, rgba(255,255,255,0));
+  background-image: var(--skeleton-shine);
   animation: shimmer 2s infinite;
 }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
 
 .sidebar-glass {
-  background: rgba(255,255,255,0.95) !important;
+  background: var(--glass-bg) !important;
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
 }
@@ -590,7 +887,7 @@ label[style*="cursor: pointer"] { color: var(--text-primary) !important; }
 
 .q-pill.on {
   background: var(--teal) !important;
-  color: #ffffff !important;
+  color: var(--on-accent) !important;
   border-color: var(--teal-dim) !important;
 }
 
@@ -617,7 +914,7 @@ label[style*="cursor: pointer"] { color: var(--text-primary) !important; }
   border-color: var(--teal) !important;
   background: var(--bg-surface) !important;
   color: var(--teal-dim) !important;
-  box-shadow: 0 0 0 1px var(--teal), inset 0 1px 4px rgba(74,122,155,0.08);
+  box-shadow: 0 0 0 1px var(--teal), inset 0 1px 4px var(--teal-a08);
 }
 
 .data-mode-btn.data-mode-selected::after {
@@ -636,7 +933,7 @@ label[style*="cursor: pointer"] { color: var(--text-primary) !important; }
 .processing-overlay {
   display: none;
   position: fixed; inset: 0; z-index: 9999;
-  background: rgba(244, 246, 248, 0.88);
+  background: var(--scrim);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
@@ -761,7 +1058,7 @@ label[style*="cursor: pointer"] { color: var(--text-primary) !important; }
 
 .nta-confirm-backdrop {
   position: fixed; inset: 0; z-index: 10001;
-  background: rgba(244, 246, 248, 0.75);
+  background: var(--scrim-soft);
   backdrop-filter: blur(4px);
   display: flex; align-items: center; justify-content: center;
   opacity: 0;

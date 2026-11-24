@@ -109,14 +109,12 @@ Navigate to **Settings** (top-right) to configure:
 |---|---|
 | Active template | Which Excel template is used for processing |
 | Include timestamp in filename | Appends `_YYYYMMDD_HHMMSS` to output filenames |
-| Flag triplicate errors | Highlights wells where one replicate deviates > threshold (log₂) |
-| Outlier threshold | Log₂ fold-change cutoff for error flagging |
+| Flag triplicate errors | Adds an Errors sheet listing replicates (raw luminescence, NT50, NT90) with a coefficient of variation above 15% |
 | Default CSV mode | Standard or Data Only — pre-selects on the home page |
 | Default pseudotype count | Pre-selects the pseudotype pill on the home page |
 | Sigmoid R² threshold | Fits below this R² are marked "Unstable" |
-| Comparison disagreement threshold | Log₂ fold-change above which NT50 vs IC50 are flagged as disagreeing |
 | Graph colour presets | Save/delete named colour schemes for graphs |
-| Theme | Dark (default), Dark Paper, Light, or Forest |
+| Theme | Standard (default) or Dark — the same layout on a light or dark palette |
 
 ---
 

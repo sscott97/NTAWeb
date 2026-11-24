@@ -1,5 +1,5 @@
 {
-    "timestamp_in_filename": false,
+    "timestamp_in_filename": true,
     "presets": {
         "Default": {
             "Q1": "#ff7e79",
@@ -66,7 +66,7 @@
             "S6": "#aa3377"
         }
     },
-    "selected_preset": "Tol's Palette",
+    "selected_preset": "Diverging",
     "quadrants": {
         "Q1": true,
         "Q2": true,
@@ -76,9 +76,7 @@
     "error_flagging": false,
     "default_data_mode": "standard",
     "default_num_pseudotypes": 1,
-    "outlier_threshold_log2": 1.0,
     "sigmoid_r2_threshold": 0.5,
-    "comparison_disagreement_threshold": 1.0,
     "custom_templates": {
         "GEVS assay": "excel_templates/GEVS_assay.xlsx",
         "Filovirus assay": "excel_templates/Filovirus_assay.xlsx"

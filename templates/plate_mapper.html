@@ -69,13 +69,13 @@
   width: 18px;            /* no min-width — fixed layout respects this exactly */
 }
 .pm-well-control {
-  background-color: #c8dcff;
-  color: #0d2d6e;
+  background-color: var(--pm-control-bg, #c8dcff);
+  color: var(--pm-control-ink, #0d2d6e);
   font-weight: 700;
 }
 .pm-well-sample {
-  background-color: #b6f0b2;
-  color: #0e3d0a;
+  background-color: var(--pm-sample-bg, #b6f0b2);
+  color: var(--pm-sample-ink, #0e3d0a);
   font-weight: 600;
 }
 .pm-well-empty {
@@ -142,7 +142,17 @@
   outline: 2px dashed var(--teal, #2e9bae);
   outline-offset: -2px;
 }
-.pm-well-assigned { font-weight: 600; }
+.pm-well-assigned {
+  font-weight: 600;
+  /* --pm-g = the group's colour, set inline per cell by the renderer */
+  background: var(--pm-g, transparent);
+  color: var(--pm-group-ink, #1a2a3a);
+}
+/* Dark: show the group colour as a tint with a light label, not a bright pastel block */
+:root[data-theme="dark"] .pm-well-assigned {
+  background: color-mix(in srgb, var(--pm-g, transparent) 26%, transparent);
+  color: color-mix(in srgb, var(--pm-g, #e3e3e3) 45%, #ffffff);
+}
 .pm-selection-bar {
   padding: 0.5rem 0;
   font-size: 0.85rem;
@@ -721,7 +731,6 @@ var PM_GROUP_PALETTE = [
     '#c8dcff', '#b6f0b2', '#ffd6a5', '#e0c3fc', '#ffb3c6',
     '#ffe08a', '#a5f3e0', '#d9c2ff', '#ffc9c9', '#c2f0c2'
 ];
-var PM_GROUP_TEXT = '#1a2a3a';
 
 function pmNewModularPlate() {
     return {
@@ -1173,7 +1182,7 @@ function pmRenderModularGrid() {
                 cls = 'pm-well-control';
             } else if (owner) {
                 cls = 'pm-well-assigned';
-                style = ' style="background:' + owner.color + '; color:' + PM_GROUP_TEXT + ';"';
+                style = ' style="--pm-g:' + owner.color + ';"';   // painted by .pm-well-assigned (theme-aware)
             } else if (value) {
                 cls = 'pm-well-sample';
             }

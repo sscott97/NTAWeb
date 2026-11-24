@@ -134,33 +134,13 @@
               <div class="srow" style="border-bottom: none; align-items: flex-start;">
                 <div class="srow-info">
                   <label for="error_flagging" class="srow-name" style="cursor:pointer;">Enable error flagging</label>
-                  <div class="srow-desc">Flags triplicate outliers (raw luminescence, NT50, NT90) and adds an <em>Errors</em> sheet to the output Excel file</div>
-
-                  <!-- Nested threshold — visible when flagging is on -->
-                  <div id="outlierThresholdRow"
-                       style="margin-top: 0.85rem; {% if not settings.get('error_flagging') %}display:none;{% endif %}">
-                    <div class="srow-desc" style="font-weight: 600; margin-bottom: 0.4rem; color: var(--text-mid);">Outlier detection threshold</div>
-                    <div class="d-flex align-items-center gap-3 flex-wrap">
-                      <select name="outlier_threshold_log2" id="outlier_threshold_log2"
-                              class="form-select form-select-sm" style="max-width: 210px;">
-                        {% set thresholds = [(0.585,'>1.5× fold','Strict'),(1.0,'>2× fold','Default'),(1.585,'>3× fold','Lenient'),(2.0,'>4× fold','Very lenient')] %}
-                        {% for val, label, hint in thresholds %}
-                        <option value="{{ val }}" {% if (settings.get('outlier_threshold_log2',1.0)|float - val|float)|abs < 0.01 %}selected{% endif %}>
-                          {{ label }} — {{ hint }}
-                        </option>
-                        {% endfor %}
-                      </select>
-                      <div class="srow-desc">Replicates differing by more than this are flagged</div>
-                    </div>
-                  </div>
-
+                  <div class="srow-desc">Flags replicates with a coefficient of variation above {{ cv_threshold_pct }}% (raw luminescence, NT50, NT90) and adds an <em>Errors</em> sheet to the output Excel file</div>
                 </div>
                 <div class="srow-ctrl">
                   <div class="form-check form-switch mb-0">
                     <input class="form-check-input stoggle" type="checkbox"
                            id="error_flagging" name="error_flagging"
-                           {% if settings.get('error_flagging') %}checked{% endif %}
-                           onchange="toggleOutlierField(this.checked)">
+                           {% if settings.get('error_flagging') %}checked{% endif %}>
                   </div>
                 </div>
               </div>
@@ -178,14 +158,14 @@
             <div class="scard-icon">≋</div>
             <div>
               <div class="scard-title">Analysis Thresholds</div>
-              <div class="scard-sub">Curve fitting and titre comparison parameters</div>
+              <div class="scard-sub">Curve fitting parameters</div>
             </div>
           </div>
 
           <div class="scard-body">
 
             <!-- sub: Sigmoid curve fitting -->
-            <div class="sgroup">
+            <div class="sgroup" style="border-bottom: none;">
               <div class="sgroup-title">Sigmoid Curve Fitting</div>
 
               <div class="srow" style="border-bottom: none;">
@@ -199,30 +179,6 @@
                            name="lod_censor_include" id="lod_censor_include"
                            {% if settings.get('lod_censor_include', False) %}checked{% endif %}>
                   </div>
-                </div>
-              </div>
-
-            </div><!-- /sgroup -->
-
-            <!-- sub: Titre comparison -->
-            <div class="sgroup" style="border-bottom: none;">
-              <div class="sgroup-title">Titre Comparison</div>
-
-              <div class="srow" style="border-bottom: none;">
-                <div class="srow-info">
-                  <label for="comparison_disagreement_threshold" class="srow-name">Disagreement Threshold</label>
-                  <div class="srow-desc">NT50 / IC50 pairs differing by more than this are flagged as disagreements in the correlation plot</div>
-                </div>
-                <div class="srow-ctrl">
-                  <select name="comparison_disagreement_threshold" id="comparison_disagreement_threshold"
-                          class="form-select form-select-sm" style="min-width: 210px;">
-                    {% set cmp_opts = [(0.585,'>1.5-fold difference'),(1.0,'>2-fold difference — Default'),(1.585,'>3-fold difference'),(2.0,'>4-fold difference')] %}
-                    {% for val, label in cmp_opts %}
-                    <option value="{{ val }}" {% if (settings.get('comparison_disagreement_threshold',1.0)|float - val|float)|abs < 0.01 %}selected{% endif %}>
-                      {{ label }}
-                    </option>
-                    {% endfor %}
-                  </select>
                 </div>
               </div>
 
@@ -545,23 +501,22 @@
                 </div>
               </div>
 
-              <!-- Navy Dark -->
-              <div class="stheme-card" id="theme-light" onclick="setTheme('light')">
-                <div class="stheme-preview" style="background:#0d1620; position:relative; overflow:hidden;">
-                  <div style="position:absolute;inset:0;background:linear-gradient(135deg,rgba(91,168,204,0.07) 0%,transparent 60%);pointer-events:none;"></div>
-                  <div style="background:#142030; border:1px solid rgba(255,255,255,0.11); border-radius:4px; padding:0.55rem 0.7rem; margin-bottom:0.45rem; box-shadow:0 2px 8px rgba(0,0,0,0.40);">
-                    <div style="width:60%; height:7px; background:#5ba8cc; border-radius:3px; margin-bottom:5px;"></div>
-                    <div style="width:80%; height:5px; background:#1a293c; border-radius:3px; margin-bottom:3px;"></div>
-                    <div style="width:50%; height:5px; background:#1a293c; border-radius:3px;"></div>
+              <!-- Dark — the Standard layout on the dark palette (mirrors the card above) -->
+              <div class="stheme-card" id="theme-standard-dark" onclick="setTheme('standard-dark')">
+                <div class="stheme-preview" style="background: #121212;">
+                  <div style="background:#1e1e1e; border:1px solid rgba(255,255,255,0.16); border-radius:4px; padding:0.55rem 0.7rem; margin-bottom:0.45rem; box-shadow:0 1px 3px rgba(0,0,0,0.36);">
+                    <div style="width:50%; height:7px; background:#8bb4d0; border-radius:2px; margin-bottom:6px;"></div>
+                    <div style="width:80%; height:4px; background:#2c2c2c; border-radius:2px; margin-bottom:4px;"></div>
+                    <div style="width:60%; height:4px; background:#242424; border-radius:2px;"></div>
                   </div>
                   <div style="display:flex; gap:5px;">
-                    <div style="flex:1; height:20px; background:#5ba8cc; border-radius:3px;"></div>
-                    <div style="flex:1; height:20px; background:#142030; border:1px solid rgba(255,255,255,0.11); border-radius:3px;"></div>
+                    <div style="flex:1; height:20px; background:#8bb4d0; border-radius:3px;"></div>
+                    <div style="flex:1; height:20px; background:#1e1e1e; border:1px solid rgba(255,255,255,0.16); border-radius:3px;"></div>
                   </div>
                 </div>
-                <div class="stheme-label" style="background:#142030; color:#dde6ef;">
-                  <span>Navy Dark</span>
-                  <span id="light-tick" class="stheme-tick" style="color:#5ba8cc;">✓</span>
+                <div class="stheme-label" style="background:#1e1e1e; color:#e3e3e3;">
+                  <span>Dark</span>
+                  <span id="dark-tick" class="stheme-tick" style="color:#8bb4d0;">✓</span>
                 </div>
               </div>
 
@@ -894,8 +849,8 @@
 }
 .mode-opt input[type="radio"] { display: none; }
 .mode-opt.selected, .mode-opt:hover {
-  border-color: #28a745;
-  color: #28a745;
+  border-color: var(--status-ok, #28a745);
+  color: var(--status-ok, #28a745);
   background: rgba(40,167,69,0.07);
 }
 
@@ -911,8 +866,8 @@
   transition: border-color 0.13s, background 0.13s, color 0.13s;
 }
 .pt-pill.pt-pill--active, .pt-pill:hover {
-  border-color: #28a745;
-  color: #28a745;
+  border-color: var(--status-ok, #28a745);
+  color: var(--status-ok, #28a745);
   background: rgba(40,167,69,0.08);
 }
 
@@ -1058,32 +1013,34 @@ function setDefaultPseudo(n) {
   );
   if (window._settingsMarkDirty) window._settingsMarkDirty();
 }
-function toggleOutlierField(enabled) {
-  document.getElementById('outlierThresholdRow').style.display = enabled ? 'block' : 'none';
-}
 
 // ── Theme switcher ──────────────────────────────────────────
 var themeConfig = {
-  'green':  { css:'styles.css',        name:'Standard',   accent:'#4a7a9b', glow:'rgba(74,122,155,0.22)',   tick:'green-tick'  },
-  'light':  { css:'styles-light.css',  name:'Navy Dark',  accent:'#5ba8cc', glow:'rgba(91,168,204,0.22)',   tick:'light-tick'  },
-  'custom1': { css:null, name:'Custom 1', accent:'var(--teal,#2e9bae)', glow:'rgba(46,155,174,0.22)', tick:null },
-  'custom2': { css:null, name:'Custom 2', accent:'var(--teal,#2e9bae)', glow:'rgba(46,155,174,0.22)', tick:null }
+  'green':         { name:'Standard', accent:'#4a7a9b', glow:'rgba(74,122,155,0.22)',  tick:'green-tick' },
+  'standard-dark': { name:'Dark',     accent:'#8bb4d0', glow:'rgba(139,180,208,0.24)', tick:'dark-tick'  },
+  'custom1': { name:'Custom 1', accent:'var(--teal,#2e9bae)', glow:'rgba(46,155,174,0.22)', tick:null, empty:true },
+  'custom2': { name:'Custom 2', accent:'var(--teal,#2e9bae)', glow:'rgba(46,155,174,0.22)', tick:null, empty:true }
 };
 function setTheme(theme) {
   var cfg = themeConfig[theme];
-  if (!cfg || !cfg.css) return; // custom slots have no base CSS yet
-  localStorage.setItem('nta-theme', theme);
-  var link = document.getElementById('theme-stylesheet');
-  var base = link.href.replace(/styles[^/]*\.css/, '');
-  // Once the new base stylesheet loads, repopulate the customiser controls so
-  // un-overridden tokens reflect the new theme's values (overrides still win).
-  link.onload = function () {
-    if (window.refreshCustomizerFromBase) window.refreshCustomizerFromBase();
-  };
-  link.href = base + cfg.css;
-  highlightActiveTheme(theme);
+  if (!cfg || cfg.empty) return; // custom slots have no base theme yet
+  // Standard and Dark share one stylesheet — only the palette on <html> changes,
+  // so the switch is instant and nothing reflows.
+  window.ntaTheme.set(theme);    // fires nta-theme-change, handled just below
   ntaToast('Theme changed to <strong>' + cfg.name + '</strong>', 'info');
 }
+// Runs for every theme change — the cards on this page or the lightbulb in the nav bar
+document.addEventListener('nta-theme-change', function (e) {
+  highlightActiveTheme(e.detail.theme);
+  // Repopulate the customiser so un-overridden tokens show the new palette's
+  // values (saved overrides still win).
+  var refresh = function () {
+    if (window.refreshCustomizerFromBase) window.refreshCustomizerFromBase();
+  };
+  refresh();
+  // Leaving a legacy theme swaps the stylesheet: refresh again once it has loaded
+  document.getElementById('theme-stylesheet').onload = refresh;
+});
 function highlightActiveTheme(theme) {
   Object.keys(themeConfig).forEach(function(t) {
     var card = document.getElementById('theme-' + t);
@@ -1092,13 +1049,14 @@ function highlightActiveTheme(theme) {
     if (tick) tick.style.display = 'none';
   });
   var cfg  = themeConfig[theme];
+  if (!cfg) return;               // a legacy theme id with no card on this page
   var card = document.getElementById('theme-' + theme);
   var tick = document.getElementById(cfg.tick);
   if (card) { card.style.borderColor = cfg.accent; card.style.boxShadow = '0 0 0 1px ' + cfg.accent + ', 0 0 14px ' + cfg.glow; }
   if (tick) tick.style.display = 'inline';
 }
 document.addEventListener('DOMContentLoaded', function () {
-  highlightActiveTheme(localStorage.getItem('nta-theme') || 'green');
+  highlightActiveTheme(window.ntaTheme.get());
 });
 
 // ── Graph / colour settings ─────────────────────────────────
@@ -1235,10 +1193,10 @@ document.getElementById('newDilutionInput').addEventListener('input', function (
     hint.style.color = '';
   } else if (parts.length !== 8) {
     hint.textContent = parts.length + ' values entered — need exactly 8';
-    hint.style.color = '#e74c3c';
+    hint.style.color = 'var(--status-bad, #e74c3c)';
   } else {
     hint.textContent = '8 values ✓';
-    hint.style.color = '#28a745';
+    hint.style.color = 'var(--status-ok, #28a745)';
   }
 });
 

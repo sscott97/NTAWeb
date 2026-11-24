@@ -36,9 +36,15 @@ from nta_utils import (
     generate_sigmoid_csv,
     flag_triplicate_errors,
     count_errors_from_workbook,
+    is_error_row,
     validate_csv_mode,
     DEFAULT_SETTINGS,
     get_section_defs,
+    compute_cv_pct,
+    compute_replicate_titre,
+    CV_THRESHOLD_PCT,
+    NSC_PLATEAU_THRESHOLD_LOG2,
+    NSC_FOLD_SUFFIX,
 )
 
 in_memory_files = {}  # Key: UUID, Value: BytesIO
@@ -53,6 +59,9 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logger = logging.getLogger("ntaweb")
+
+# Fixed replicate / method-agreement threshold, shown in templates as e.g. "15"
+app.jinja_env.globals["cv_threshold_pct"] = f"{CV_THRESHOLD_PCT:g}"
 
 
 
@@ -120,18 +129,10 @@ def settings():
         except ValueError:
             new_settings["default_num_pseudotypes"] = 1
         try:
-            new_settings["outlier_threshold_log2"] = float(request.form.get("outlier_threshold_log2", 1.0))
-        except ValueError:
-            new_settings["outlier_threshold_log2"] = 1.0
-        try:
             new_settings["sigmoid_r2_threshold"] = float(request.form.get("sigmoid_r2_threshold", 0.5))
         except ValueError:
             new_settings["sigmoid_r2_threshold"] = 0.5
         new_settings["lod_censor_include"] = request.form.get("lod_censor_include") == "on"
-        try:
-            new_settings["comparison_disagreement_threshold"] = float(request.form.get("comparison_disagreement_threshold", 1.0))
-        except ValueError:
-            new_settings["comparison_disagreement_threshold"] = 1.0
         save_settings(new_settings)
         flash("Settings saved.", "success")
         return redirect(url_for("settings"))
@@ -152,8 +153,8 @@ def reset_settings():
     current = load_settings()
     reset_keys = [
         "timestamp_in_filename", "error_flagging", "default_data_mode",
-        "default_num_pseudotypes", "outlier_threshold_log2",
-        "sigmoid_r2_threshold", "lod_censor_include", "comparison_disagreement_threshold",
+        "default_num_pseudotypes",
+        "sigmoid_r2_threshold", "lod_censor_include",
     ]
     for key in reset_keys:
         current[key] = DEFAULT_SETTINGS[key]
@@ -407,8 +408,7 @@ def process():
     # ── Error flagging (if enabled in settings) ──
     if settings.get("error_flagging", False):
         _t = time.time()
-        flag_triplicate_errors(output_bytes, threshold_log2=settings.get("outlier_threshold_log2", 1.0),
-                               assay_mode=assay_layout)
+        flag_triplicate_errors(output_bytes, assay_mode=assay_layout)
         from nta_utils import count_errors_from_workbook
         _err_count, _ = count_errors_from_workbook(output_bytes.getvalue())
         logger.info("FLAGS    error flagging complete in %.1fs (%d flagged)", time.time() - _t, _err_count)
@@ -596,7 +596,8 @@ def linear_summary_data(file_id):
         # Count flagged errors (if Errors sheet exists)
         error_count, has_errors_sheet = count_errors_from_workbook(file_bytes)
 
-        # Count titre discrepancies (entries where ≥1 replicate is outside the dilution range)
+        # Count titre discrepancies (replicate CV above threshold, or ≥1 replicate
+        # outside the dilution range)
         disc_nt50 = 0
         disc_nt90 = 0
         try:
@@ -612,7 +613,7 @@ def linear_summary_data(file_id):
                         "data": raw_grouped,
                     }
                 count = sum(1 for entries in raw_grouped.values() for e in entries
-                           if e.get("has_boundary") and e.get("nt") is not None)
+                           if _is_titre_discrepancy(e))
                 if threshold == 50:
                     disc_nt50 = count
                 else:
@@ -658,15 +659,27 @@ def flagged_errors_data(file_id):
             return jsonify({"status": "success", "errors": [], "total": 0})
 
         ws = wb["Errors"]
-        sentinel = "No errors detected — all triplicates within acceptable range"
+        plateau_fold_limit = 2 ** NSC_PLATEAU_THRESHOLD_LOG2
         rows = []
         for row in ws.iter_rows(min_row=2, max_row=ws.max_row, values_only=True):
-            if not row[0] or row[0] == sentinel:
+            if not is_error_row(row[0]):
                 continue
+            # Last column: %CV for replicate rows, "<fold>× NSC" for NSC Plateau rows.
+            # severity = how many times over its own threshold the row is, so the
+            # two kinds of row can be ranked together.
+            raw_dev = row[10]
+            deviation, severity = "—", 0.0
             try:
-                fold = float(row[10]) if row[10] is not None else 0.0
+                if isinstance(raw_dev, str) and raw_dev.endswith(NSC_FOLD_SUFFIX):
+                    fold = float(raw_dev[:-len(NSC_FOLD_SUFFIX)])
+                    deviation = f"{fold:.2f}{NSC_FOLD_SUFFIX}"
+                    severity = fold / plateau_fold_limit
+                elif raw_dev is not None:
+                    cv = float(raw_dev)
+                    deviation = f"{cv:.1f}% CV"
+                    severity = cv / CV_THRESHOLD_PCT
             except (ValueError, TypeError):
-                fold = 0.0
+                pass
             rows.append({
                 "error_type":  str(row[0] or ""),
                 "plate":       str(row[1] or ""),
@@ -678,10 +691,11 @@ def flagged_errors_data(file_id):
                 "rep2":        str(row[7] or ""),
                 "rep3":        str(row[8] or ""),
                 "flagged_reps": str(row[9] or ""),
-                "log2_fold_diff": fold,
+                "deviation":   deviation,
+                "severity":    severity,
             })
 
-        rows.sort(key=lambda r: r["log2_fold_diff"], reverse=True)
+        rows.sort(key=lambda r: r["severity"], reverse=True)
         total = len(rows)
         result = {"status": "success", "errors": rows[:10], "total": total}
         file_info["_errors_cache"] = result
@@ -691,10 +705,19 @@ def flagged_errors_data(file_id):
         return jsonify({"status": "error", "message": str(e)})
 
 
+def _is_titre_discrepancy(entry):
+    """A box-plot entry is a titre discrepancy when its replicate titres have a
+    CV above CV_THRESHOLD_PCT, or when some (but not all) replicates fall outside
+    the tested dilution range."""
+    out_of_range = entry.get("has_boundary") and entry.get("nt") is not None
+    return bool(out_of_range or entry.get("cv_flag"))
+
+
 @app.route("/titre_discrepancies/<file_id>")
 def titre_discrepancies(file_id):
-    """JSON API returning titre discrepancies — entries where ≥1 replicate falls outside
-    the tested dilution range (≤A5 or ≥A11), grouped by NT50 and NT90."""
+    """JSON API returning titre discrepancies — entries whose replicate titres have a
+    CV above CV_THRESHOLD_PCT, or where ≥1 replicate falls outside the tested
+    dilution range (≤A5 or ≥A11), grouped by NT50 and NT90."""
     if file_id not in in_memory_files:
         return jsonify({"status": "error", "message": "File not found"})
     try:
@@ -710,7 +733,7 @@ def titre_discrepancies(file_id):
                 return "?"
             return str(int(round(val)))
 
-        result = {"status": "success", "nt50": [], "nt90": []}
+        result = {"status": "success", "cv_threshold": CV_THRESHOLD_PCT, "nt50": [], "nt90": []}
 
         for threshold, key in [(90, "nt90"), (50, "nt50")]:
             bp_key = str(threshold)
@@ -726,7 +749,7 @@ def titre_discrepancies(file_id):
 
             for pseudotype, entries in raw_grouped.items():
                 for e in entries:
-                    if not (e.get("has_boundary") and e.get("nt") is not None):
+                    if not _is_titre_discrepancy(e):
                         continue
                     rep_nts   = e.get("rep_nts", [])
                     rep_flags = e.get("rep_boundary_flags", [])
@@ -743,12 +766,15 @@ def titre_discrepancies(file_id):
                             reps.append({"display": _fmt(nt), "is_boundary": False})
 
                     mean_val = e.get("nt")
+                    cv_val = e.get("cv")
                     result[key].append({
                         "pseudotype": pseudotype,
                         "sample":     e["sample"],
                         "plate":      e["plate"],
                         "reps":       reps,
                         "mean":       _fmt(mean_val) if mean_val is not None else None,
+                        "cv":         f"{cv_val:.1f}" if cv_val is not None else None,
+                        "cv_flag":    bool(e.get("cv_flag")),
                     })
 
         file_info["_discrepancies_cache"] = result
@@ -764,26 +790,28 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
     For each replicate column on each Plate sheet:
       NSC     = luminescence at row 12 (no-serum control, index 7 in 0-based)
       target  = NSC × (1 - threshold_pct/100)  e.g. NT50 → NSC × 0.5
-      P16     = last 0-based index (0–7) where lum ≤ target
-                (replicates Excel MATCH(target, col5:col12, 1) on ascending data)
+      first   = first 0-based index (0–6), lowest dilution upwards, where
+                lum > target (first crossing — see compute_replicate_titre)
 
       Boundary conditions:
-        P16 is None  → lum never drops to target → NT ≤ A5  (lower boundary)
-        P16 = 6      → crossing involves NSC row  → NT ≥ A11 (upper boundary)
-        P16 in 0–5   → valid interpolation between two tested dilution points
+        first = 0      → lowest dilution already above target → NT ≤ A5 (lower boundary)
+        first is None  → no dilution rises above target       → NT ≥ A11 (upper boundary)
+        first in 1–6   → valid interpolation between two tested dilution points
 
-      NT (valid) = (target - lum[P16]) / (lum[P16+1] - lum[P16])
-                   × (dil[P16+1] - dil[P16]) + dil[P16]
+      NT (valid) = (target - lum[first-1]) / (lum[first] - lum[first-1])
+                   × (dil[first] - dil[first-1]) + dil[first-1]
 
     Each entry stores both:
       "nt"          — average of non-boundary replicates only (used when boundary toggle OFF)
+      "cv"          — %CV of the non-boundary replicate titres (None with fewer than 2)
+      "cv_flag"     — True when cv exceeds CV_THRESHOLD_PCT
       "nt_boundary" — average substituting A5 for low-boundary and A11 for high-boundary
                       replicates (used when boundary toggle ON)
 
     Returns:
       {
         pseudotype: [
-          { sample, plate, nt, nt_boundary, has_boundary,
+          { sample, plate, nt, nt_boundary, cv, cv_flag, has_boundary,
             boundary_low, boundary_high, nsc, target,
             rep_nts, rep_boundary_flags },
           ...
@@ -843,37 +871,7 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
                     except (ValueError, TypeError):
                         lum.append(None)
 
-                nsc = lum[7]
-                if nsc is None or nsc <= 0:
-                    rep_data.append((None, None))
-                    continue
-
-                target = nsc * target_fraction
-
-                # Excel MATCH(target, lum, 1): binary search (assumes ascending)
-                lo, hi = 0, 6  # search lum[0:6] (rows 5-11, not NSC)
-                p16 = None
-                while lo <= hi:
-                    mid = (lo + hi) // 2
-                    if lum[mid] is not None and lum[mid] <= target:
-                        lo = mid + 1
-                    else:
-                        hi = mid - 1
-                if hi >= 0:
-                    p16 = hi
-
-                if p16 is None:
-                    # All lum[0:6] > target → NT ≤ lowest dilution
-                    rep_data.append((None, "low"))
-                else:
-                    # p16=6: uses (lum[6], lum[7]=NSC) / (dilutions[6], dilutions[7]=0)
-                    y1, y2 = lum[p16], lum[p16 + 1]
-                    x1, x2 = dilutions[p16], dilutions[p16 + 1]
-                    if None in (y1, y2, x1, x2) or y2 == y1:
-                        rep_data.append((None, None))
-                    else:
-                        nt_val = (target - y1) / (y2 - y1) * (x2 - x1) + x1
-                        rep_data.append((nt_val if nt_val > 0 else None, None))
+                rep_data.append(compute_replicate_titre(lum, dilutions, threshold_pct))
 
             # Average without boundary substitution
             valid_nts = [nt for nt, b in rep_data if nt is not None and b is None]
@@ -893,6 +891,7 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
                 continue
 
             avg_nt          = round(sum(valid_nts)    / len(valid_nts),    1) if valid_nts    else None
+            cv_pct          = compute_cv_pct(valid_nts)
             avg_nt_boundary = round(sum(boundary_nts) / len(boundary_nts), 1) if boundary_nts else None
 
             first_col = quad["cols"][0]
@@ -908,6 +907,8 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
                 "plate":              sheet_name,
                 "nt":                 avg_nt,           # boundary-excluded average
                 "nt_boundary":        avg_nt_boundary,  # boundary-included average
+                "cv":                 round(cv_pct, 1) if cv_pct is not None else None,
+                "cv_flag":            cv_pct is not None and cv_pct > CV_THRESHOLD_PCT,
                 "has_boundary":       any(b is not None for _, b in rep_data),
                 "boundary_low":       dil_low,
                 "boundary_high":      dil_high,
@@ -1752,14 +1753,14 @@ def _run_comparison(excel_file_id, fitting_id):
         # R now receives the Excel file directly (not a pre-computed NT50 CSV)
         r_script = os.path.join(os.getcwd(), "compare_titres.R")
         cmp_settings = load_settings()
-        disagreement_threshold = str(cmp_settings.get("comparison_disagreement_threshold", 1.0))
+        cv_threshold = f"{CV_THRESHOLD_PCT:g}"
         assay_layout = excel_info.get("assay_layout", "triplicate")
         include_lod = "TRUE" if cmp_settings.get("lod_censor_include", False) else "FALSE"
 
         _proc_start = time.time()
         logger.info("COMPARE  starting compare_titres.R \u2026")
         result = subprocess.run(
-            ["Rscript", r_script, excel_path, ic50_path, output_dir, disagreement_threshold, assay_layout, include_lod],
+            ["Rscript", r_script, excel_path, ic50_path, output_dir, cv_threshold, assay_layout, include_lod],
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -1811,20 +1812,21 @@ def _run_comparison(excel_file_id, fitting_id):
             reader = py_csv.DictReader(csv_data.splitlines())
             all_rows = list(reader)
             for row in all_rows:
+                # cv_percent is NA for rows without a valid NT50 / IC50 pair
                 try:
-                    lfd = float(row.get('log2_fold_difference', 0) or 0)
+                    cv = float(row.get('cv_percent', 0) or 0)
                 except ValueError:
-                    lfd = 0
-                if abs(lfd) >= 2:
+                    cv = 0
+                if cv > CV_THRESHOLD_PCT:
                     mismatches.append({
-                        'Sample':               row.get('Sample_ID', ''),
-                        'Virus':                row.get('Pseudotype', ''),
-                        'NT50':                 row.get('NT50 (Linear Interpolation)', ''),
-                        'IC50_Titre':           row.get('NT50 / IC50 (Curve Fitting)', ''),
-                        'Log2_Fold_Difference': lfd,
-                        'Quality':              row.get('Sigmoid Quality', ''),
+                        'Sample':     row.get('Sample_ID', ''),
+                        'Virus':      row.get('Pseudotype', ''),
+                        'NT50':       row.get('NT50 (Linear Interpolation)', ''),
+                        'IC50_Titre': row.get('NT50 / IC50 (Curve Fitting)', ''),
+                        'CV_Percent': cv,
+                        'Quality':    row.get('Sigmoid Quality', ''),
                     })
-            mismatches.sort(key=lambda r: abs(r['Log2_Fold_Difference']), reverse=True)
+            mismatches.sort(key=lambda r: r['CV_Percent'], reverse=True)
 
         # Cache parsed render data so future visits skip reprocessing
         has_plot = 'titre_comparison.png' in output_files

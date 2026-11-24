@@ -30,7 +30,7 @@
       </div>
 
       <!-- Vertical divider -->
-      <div style="width: 1px; height: 32px; background: var(--border-color, #dee2e6); flex-shrink: 0;"></div>
+      <div style="width: 1px; height: 32px; background: var(--line-subtle, #dee2e6); flex-shrink: 0;"></div>
 
       <!-- Async data summary chips -->
       <div id="hubSummaryChips" class="d-flex align-items-center gap-2 flex-wrap">
@@ -333,7 +333,7 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
       var chips = '';
 
       function chip(value, label, color) {
-        return '<span style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg-card,#f8f9fa);border:1px solid var(--border-color,#dee2e6);border-radius:999px;padding:0.2rem 0.65rem;font-size:0.8rem;">'
+        return '<span style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg-subtle,#f8f9fa);border:1px solid var(--line-subtle,#dee2e6);border-radius:999px;padding:0.2rem 0.65rem;font-size:0.8rem;">'
           + '<strong style="color:' + color + ';">' + value + '</strong>'
           + '<span style="color:var(--text-mid,#666);">' + label + '</span>'
           + '</span>';
@@ -346,7 +346,7 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
       var sampleColor = pc3;
       if (data.label_status === 'partial') {
         sampleLabel += ' (' + data.num_labelled + '/' + data.num_samples + ' labelled)';
-        sampleColor = '#f39c12';
+        sampleColor = 'var(--status-warn, #f39c12)';
       } else if (data.label_status === 'unlabelled') {
         sampleColor = pc4;
       }
@@ -354,7 +354,7 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
 
       if (data.error_flagging_enabled) {
         var errVal   = data.error_count > 0 ? data.error_count : '\u2713';
-        var errColor = data.error_count > 0 ? pc4 : '#28a745';
+        var errColor = data.error_count > 0 ? pc4 : 'var(--status-ok, #28a745)';
         chips += chip(errVal, 'Errors', errColor);
       }
 

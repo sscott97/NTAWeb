@@ -69,8 +69,8 @@ table.fx-grid td input {
 }
 table.fx-grid td input:focus { outline: none; background: var(--teal-pale); }
 table.fx-grid.fx-paired td input { font-size: 0.66rem; padding: 0 2px; letter-spacing: -0.2px; text-overflow: ellipsis; }
-table.fx-grid td.well-nsc  { background: rgba(163,113,247,0.12); }
-table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
+table.fx-grid td.well-nsc  { background: var(--well-nsc-bg, rgba(163,113,247,0.12)); }
+table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.09)); }
 
 .fx-dot {
   display: inline-block; width: 9px; height: 9px; border-radius: 2px;
@@ -95,13 +95,20 @@ table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
 
 .fx-hint { font-size: 0.74rem; color: var(--text-dim); }
 
+/* Sub-sections inside the Assay Setup card */
+.fx-section { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border, rgba(0,0,0,0.07)); }
+.fx-section-title {
+  font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+  color: var(--text-mid); margin-bottom: 0.6rem;
+}
+
 .fx-ctrl-item { width: 150px; }
 .fx-ctrl-chip {
   display: inline-block; font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
   letter-spacing: 0.4px; padding: 2px 7px; border-radius: var(--radius, 3px); margin-bottom: 3px;
   background: rgba(46,155,174,0.09); border: 1px solid rgba(46,155,174,0.35); color: var(--teal-dim, #3a6280);
 }
-.fx-ctrl-chip.ref { background: rgba(163,113,247,0.12); border-color: rgba(163,113,247,0.45); color: #7c4dcc; }
+.fx-ctrl-chip.ref { background: rgba(163,113,247,0.12); border-color: rgba(163,113,247,0.45); color: var(--violet-ink, #7c4dcc); }
 .fx-ctrl-well { font-size: 0.68rem; color: var(--text-dim); margin-left: 4px; font-family: 'Courier New', monospace; }
 
 /* ── Sticky action bar ──────────────────────────────────────────────────── */
@@ -124,7 +131,7 @@ table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
     <div class="fx-hint">Fixed-dilution neutralisation — fills the Fixed Dilution Results template, one sheet per plate, plus a Summary sheet.</div>
   </div>
 
-  <!-- ── Setup ─────────────────────────────────────────────────────────── -->
+  <!-- ── 1. Assay setup (run details, plates/pseudotypes, controls) ─────── -->
   <div class="card mb-4">
     <div class="card-header">Assay Setup</div>
     <div class="card-body">
@@ -139,30 +146,70 @@ table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
           <input type="date" class="form-control" id="dateInput" style="width: 158px;">
         </div>
       </div>
+
+      <div class="fx-section">
+        <div class="fx-section-title">Plates &amp; pseudotypes</div>
+        <div class="d-flex gap-3 align-items-end flex-wrap">
+          <div>
+            <label class="form-label">Number of plates</label>
+            <input type="number" class="form-control" id="nPlates" min="1" max="60" value="1" style="width: 90px;">
+          </div>
+          <div>
+            <label class="form-label">Number of pseudotypes</label>
+            <input type="number" class="form-control" id="nPseudo" min="1" max="26" value="1" style="width: 90px;">
+          </div>
+          <div>
+            <label class="form-label">Pseudotype IDs</label>
+            <input type="text" class="form-control" id="pseudoIds" placeholder="comma-separated, e.g. a,b,c,d" style="width: 240px;">
+          </div>
+        </div>
+        <div class="fx-hint mt-2">
+          Number of plates is also set automatically when you upload the plate reader CSV.
+          With pseudotypes, each plate layout is copied to one sheet per pseudotype, and the CSV plates are read in sheet order (P1 A, P1 B, …, P2 A, …).
+        </div>
+        <div class="fx-hint mt-1" id="sheetSummary"></div>
+      </div>
+
+      <div class="fx-section">
+        <div class="fx-section-title">Controls</div>
+        <div class="fx-hint mb-2">
+          Placed first on every plate (duplicate pairs, down column 1–2 then 3–4…) and left out of the Summary sheet
+        </div>
+        <div class="d-flex gap-3 flex-wrap align-items-end">
+          <div>
+            <label class="form-label">Number of controls</label>
+            <select class="form-select" id="nControls" style="width: 90px;"></select>
+          </div>
+          <div class="fx-hint pb-2" id="ctrlCapacityHint"></div>
+        </div>
+        <div id="controlInputs" class="d-flex gap-3 flex-wrap mt-3"></div>
+      </div>
     </div>
   </div>
 
-  <!-- ── Controls ──────────────────────────────────────────────────────── -->
+  <!-- ── 2. Plates ────────────────────────────────────────────────────────── -->
   <div class="card mb-4">
-    <div class="card-header">
-      <span>Controls</span>
-      <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 400; margin-top: 2px;">
-        Placed first on every plate (duplicate pairs, down column 1–2 then 3–4…) and left out of the Summary sheet
+    <div class="card-header d-flex align-items-center justify-content-between">
+      <div>
+        <span>Plates</span>
+        <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 400; margin-top: 2px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span id="plateTabHint">Each tab = one plate / one sheet</span>
+          <span><span class="fx-dot" style="background: rgba(163,113,247,0.3); border: 1px solid rgba(163,113,247,0.6);"></span>A1+A2 Control 1 (100% infection reference)</span>
+          <span><span class="fx-dot" style="background: rgba(46,155,174,0.2); border: 1px solid rgba(46,155,174,0.45);"></span>other controls</span>
+        </div>
+      </div>
+      <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary btn-sm" onclick="copyLayoutToAll()" title="Copy this plate's layout onto every other plate">Copy layout to all</button>
+        <button class="btn btn-outline-secondary btn-sm" onclick="clearCurrentGrid()">Clear input</button>
       </div>
     </div>
     <div class="card-body">
-      <div class="d-flex gap-3 flex-wrap align-items-end">
-        <div>
-          <label class="form-label">Number of controls</label>
-          <select class="form-select" id="nControls" style="width: 90px;"></select>
-        </div>
-        <div class="fx-hint pb-2" id="ctrlCapacityHint"></div>
-      </div>
-      <div id="controlInputs" class="d-flex gap-3 flex-wrap mt-3"></div>
+      <div class="fx-tabs-bar" id="outerTabs"></div>
+      <div id="outerTabContents"></div>
     </div>
   </div>
 
-  <!-- ── CSV upload ────────────────────────────────────────────────────── -->
+  <!-- ── 3. Plate reader data ──────────────────────────────────────────── -->
   <div class="card mb-4">
     <div class="card-header">Upload Plate Reader CSV</div>
     <div class="card-body">
@@ -175,17 +222,10 @@ table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
         </div>
       </div>
       <div class="fx-detect" id="detectInfo" style="display: none;"></div>
-      <div class="d-flex gap-2 align-items-end mt-3">
-        <div>
-          <label class="form-label">Number of plates</label>
-          <input type="number" class="form-control" id="nPlates" min="1" max="60" value="1" style="width: 90px;">
-        </div>
-        <div class="fx-hint pb-2">Set automatically from the CSV. You can change it to prepare layouts before uploading.</div>
-      </div>
     </div>
   </div>
 
-  <!-- ── Plate map upload ──────────────────────────────────────────────── -->
+  <!-- ── 4a. Layouts: plate map upload ─────────────────────────────────── -->
   <div class="card mb-4">
     <div class="card-header">Upload Plate Map</div>
     <div class="card-body">
@@ -201,9 +241,9 @@ table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
     </div>
   </div>
 
-  <!-- ── Fill from list ────────────────────────────────────────────────── -->
+  <!-- ── 4b. Layouts: or fill from a sample list ───────────────────────── -->
   <div class="card mb-4">
-    <div class="card-header">Fill Layouts From a Sample List</div>
+    <div class="card-header">Or Fill Layouts From a Sample List</div>
     <div class="card-body">
       <div class="d-flex gap-3 flex-wrap align-items-start">
         <div style="flex: 1; min-width: 260px;">
@@ -225,28 +265,6 @@ table.fx-grid td.well-ctrl { background: rgba(46,155,174,0.09); }
     </div>
   </div>
 
-  <!-- ── Plates ────────────────────────────────────────────────────────── -->
-  <div class="card mb-4">
-    <div class="card-header d-flex align-items-center justify-content-between">
-      <div>
-        <span>Plates</span>
-        <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 400; margin-top: 2px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <span>Each tab = one plate / one sheet</span>
-          <span><span class="fx-dot" style="background: rgba(163,113,247,0.3); border: 1px solid rgba(163,113,247,0.6);"></span>A1+A2 Control 1 (100% infection reference)</span>
-          <span><span class="fx-dot" style="background: rgba(46,155,174,0.2); border: 1px solid rgba(46,155,174,0.45);"></span>other controls</span>
-        </div>
-      </div>
-      <div class="d-flex gap-2">
-        <button class="btn btn-outline-secondary btn-sm" onclick="copyLayoutToAll()" title="Copy this plate's layout onto every other plate">Copy layout to all</button>
-        <button class="btn btn-outline-secondary btn-sm" onclick="clearCurrentGrid()">Clear input</button>
-      </div>
-    </div>
-    <div class="card-body">
-      <div class="fx-tabs-bar" id="outerTabs"></div>
-      <div id="outerTabContents"></div>
-    </div>
-  </div>
-
 </div>
 
 <div class="fx-action-bar">
@@ -261,12 +279,48 @@ const ROWS = ['A','B','C','D','E','F','G','H'];
 const POSITIONS = 48;               // 6 duplicate pairs x 8 rows
 
 let activePlate   = 0;
-let activeSubTabs = {};             // plate -> 0 (Layout) | 1 (Data)
-const store = { layout: [], data: [] };   // per-plate 8x12 arrays
+let activeSubTabs = {};             // plate -> 0 (Layout) | 1+k (Data for pseudotype k)
+// layout: one 8x12 grid per plate; data: per plate, one 8x12 grid per pseudotype
+const store = { layout: [], data: [] };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function emptyGrid() { return Array.from({length: 8}, () => Array(12).fill('')); }
 function nPlates() { return Math.max(1, Math.min(60, +document.getElementById('nPlates').value || 1)); }
+
+// ── Pseudotypes ─────────────────────────────────────────────────────────────
+// Each plate layout is duplicated once per pseudotype; every copy gets its
+// own data grid and its own sheet ("P1 A", "P1 B", …).
+const MAX_PSEUDO = 26;
+function nPseudo() { return Math.max(1, Math.min(MAX_PSEUDO, +document.getElementById('nPseudo').value || 1)); }
+function rawPseudoIds() {
+  return document.getElementById('pseudoIds').value.split(',').map(s => s.trim()).filter(Boolean);
+}
+function pseudoMode() { return nPseudo() > 1 || rawPseudoIds().length > 0; }
+// One ID per pseudotype; missing IDs fall back to A, B, C…
+function pseudotypes() {
+  const ids = rawPseudoIds();
+  return Array.from({length: nPseudo()}, (_, k) => (ids[k] || String.fromCharCode(65 + k)).toUpperCase());
+}
+function sheetName(pi, k, pts = pseudotypes()) {
+  return pseudoMode() ? `P${pi + 1} ${pts[k]}` : `Plate ${pi + 1}`;
+}
+function gridFor(kind, plate, ps) { return kind === 'layout' ? store.layout[plate] : store.data[plate][ps]; }
+
+function renderSheetSummary() {
+  const el = document.getElementById('sheetSummary');
+  const hint = document.getElementById('plateTabHint');
+  if (!pseudoMode()) {
+    el.textContent = '';
+    hint.textContent = 'Each tab = one plate / one sheet';
+    return;
+  }
+  const n = nPlates(), m = nPseudo(), pts = pseudotypes();
+  const names = [];
+  for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) names.push(sheetName(i, k, pts));
+  const shown = names.slice(0, 12).join(', ') + (names.length > 12 ? ', …' : '');
+  el.textContent = `${names.length} sheet${names.length === 1 ? '' : 's'} (${n} plate${n === 1 ? '' : 's'} × ${m} pseudotype${m === 1 ? '' : 's'}): ${shown}`;
+  hint.textContent = 'Each tab = one plate layout, copied to one sheet per pseudotype';
+}
 // ── Controls state ──────────────────────────────────────────────────────────
 const MAX_CONTROLS = 12;
 const CTRL_KEY = 'nta-fixed-controls';
@@ -389,7 +443,9 @@ function defaultLayout() {
 
 function ensureStore(n) {
   while (store.layout.length < n) store.layout.push(defaultLayout());
-  while (store.data.length < n)   store.data.push(emptyGrid());
+  while (store.data.length < n)   store.data.push([]);
+  const m = nPseudo();
+  store.data.forEach(arr => { while (arr.length < m) arr.push(emptyGrid()); });
 }
 
 function gridHasData(g) { return g && g.some(row => row.some(v => String(v).trim() !== '')); }
@@ -403,7 +459,7 @@ function layoutHasSamples(g) {
 }
 
 // ── Grid DOM ────────────────────────────────────────────────────────────────
-function makeGrid(kind, plate) {
+function makeGrid(kind, plate, ps = 0) {
   const tbl = document.createElement('table');
   tbl.className = 'fx-grid' + (kind === 'layout' ? ' fx-paired' : '');
   const hdr = tbl.createTHead().insertRow();
@@ -423,9 +479,9 @@ function makeGrid(kind, plate) {
       else if (pos < nCtrl) td.className = 'well-ctrl';
       const inp = document.createElement('input');
       inp.type = 'text';
-      inp.dataset.kind = kind; inp.dataset.plate = plate;
+      inp.dataset.kind = kind; inp.dataset.plate = plate; inp.dataset.ps = ps;
       inp.dataset.row = r; inp.dataset.col = c;
-      inp.value = store[kind][plate][r][c] ?? '';
+      inp.value = gridFor(kind, plate, ps)[r][c] ?? '';
       inp.title = inp.value;
       inp.addEventListener('input', onCellInput);
       inp.addEventListener('paste', handlePaste);
@@ -437,7 +493,7 @@ function makeGrid(kind, plate) {
 
 function onCellInput(e) {
   const t = e.target;
-  store[t.dataset.kind][+t.dataset.plate][+t.dataset.row][+t.dataset.col] = t.value;
+  gridFor(t.dataset.kind, +t.dataset.plate, +t.dataset.ps)[+t.dataset.row][+t.dataset.col] = t.value;
   t.title = t.value;
   updateBadges(+t.dataset.plate);
 }
@@ -448,38 +504,45 @@ function handlePaste(e) {
   e.preventDefault();
   const rows = raw.replace(/\r/g, '').split('\n');
   while (rows.length && !rows[rows.length - 1]) rows.pop();
-  const t = e.target, kind = t.dataset.kind, plate = +t.dataset.plate;
+  const t = e.target, kind = t.dataset.kind, plate = +t.dataset.plate, ps = +t.dataset.ps;
   const r0 = +t.dataset.row, c0 = +t.dataset.col;
+  const g = gridFor(kind, plate, ps);
   rows.forEach((line, dr) => line.split('\t').forEach((val, dc) => {
     const r = r0 + dr, c = c0 + dc;
     if (r > 7 || c > 11) return;
-    store[kind][plate][r][c] = val.trim();
+    g[r][c] = val.trim();
   }));
-  refreshGrid(kind, plate);
+  refreshGrid(kind, plate, ps);
   updateBadges(plate);
 }
 
-function refreshGrid(kind, plate) {
-  document.querySelectorAll(`input[data-kind="${kind}"][data-plate="${plate}"]`).forEach(inp => {
-    inp.value = store[kind][plate][+inp.dataset.row][+inp.dataset.col] ?? '';
+function refreshGrid(kind, plate, ps = 0) {
+  const sel = `input[data-kind="${kind}"][data-plate="${plate}"]` + (kind === 'data' ? `[data-ps="${ps}"]` : '');
+  const g = gridFor(kind, plate, ps);
+  document.querySelectorAll(sel).forEach(inp => {
+    inp.value = g[+inp.dataset.row][+inp.dataset.col] ?? '';
     inp.title = inp.value;
   });
 }
 
+function setBadge(btn, ok) {
+  if (!btn) return;
+  let b = btn.querySelector('.fx-badge');
+  if (ok && !b) { b = document.createElement('span'); b.className = 'fx-badge'; b.textContent = '✓'; btn.appendChild(b); }
+  else if (!ok && b) b.remove();
+}
+
 function updateBadges(pi) {
-  [['layout', gridHasData(store.layout[pi]) && layoutHasSamples(store.layout[pi])],
-   ['data',   gridHasData(store.data[pi])]].forEach(([kind, ok]) => {
-    const btn = document.getElementById(`inner-${kind}-${pi}`);
-    if (!btn) return;
-    let b = btn.querySelector('.fx-badge');
-    if (ok && !b) { b = document.createElement('span'); b.className = 'fx-badge'; b.textContent = '✓'; btn.appendChild(b); }
-    else if (!ok && b) b.remove();
-  });
+  setBadge(document.getElementById(`inner-layout-${pi}`),
+           gridHasData(store.layout[pi]) && layoutHasSamples(store.layout[pi]));
+  for (let k = 0; k < nPseudo(); k++) {
+    setBadge(document.getElementById(`inner-data-${pi}-${k}`), gridHasData(store.data[pi][k]));
+  }
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────────
 function renderPlates() {
-  const n = nPlates();
+  const n = nPlates(), m = nPseudo(), pts = pseudotypes(), pm = pseudoMode();
   ensureStore(n);
   if (activePlate >= n) activePlate = 0;
 
@@ -498,34 +561,56 @@ function renderPlates() {
     pane.className = 'fx-tab-pane' + (pi === activePlate ? ' active' : '');
     pane.id = `outer-pane-${pi}`;
 
+    // Inner tabs: Layout, then one Data tab per pseudotype ("A Data", "B Data", …)
+    let sub = activeSubTabs[pi] ?? 0;
+    if (sub > m) sub = activeSubTabs[pi] = 0;
+    const tabs = [{id: `inner-layout-${pi}`, label: 'Layout', title: ''}].concat(
+      pts.map((id, k) => ({
+        id: `inner-data-${pi}-${k}`,
+        label: pm ? `${id} Data` : 'Data',
+        title: `Sheet "${sheetName(pi, k, pts)}"`,
+      })));
+
     const innerBar = document.createElement('div'); innerBar.className = 'fx-inner-tabs-bar';
-    const sub = activeSubTabs[pi] ?? 0;
-    [['layout', 'Layout'], ['data', 'Data']].forEach(([kind, label], k) => {
+    tabs.forEach((t, j) => {
       const b = document.createElement('button');
-      b.className = 'fx-inner-tab-btn' + (k === sub ? ' active' : '');
-      b.id = `inner-${kind}-${pi}`;
-      b.textContent = label;
-      b.onclick = () => switchInnerTab(pi, k);
+      b.className = 'fx-inner-tab-btn' + (j === sub ? ' active' : '');
+      b.id = t.id;
+      b.textContent = t.label;
+      if (t.title) b.title = t.title;
+      b.onclick = () => switchInnerTab(pi, j);
       innerBar.appendChild(b);
     });
     pane.appendChild(innerBar);
 
-    ['layout', 'data'].forEach((kind, k) => {
+    // Grids are built lazily (ensureGrid) — plates x pseudotypes can be a lot of inputs
+    tabs.forEach((t, j) => {
       const p = document.createElement('div');
-      p.className = 'fx-inner-tab-pane' + (k === sub ? ' active' : '');
-      const wrap = document.createElement('div'); wrap.className = 'fx-grid-scroll';
-      wrap.appendChild(makeGrid(kind, pi));
-      p.appendChild(wrap);
+      p.className = 'fx-inner-tab-pane' + (j === sub ? ' active' : '');
       pane.appendChild(p);
     });
     cont.appendChild(pane);
     updateBadges(pi);
   }
+  ensureGrid(activePlate, activeSubTabs[activePlate] ?? 0);
   renderStartPlateSelect();
+  renderSheetSummary();
+}
+
+// Build the grid for inner tab j of plate pi (0 = Layout, 1+k = pseudotype k data)
+function ensureGrid(pi, j) {
+  const pane = document.getElementById(`outer-pane-${pi}`);
+  const p = pane && pane.querySelectorAll('.fx-inner-tab-pane')[j];
+  if (!p || p.dataset.built) return;
+  const wrap = document.createElement('div'); wrap.className = 'fx-grid-scroll';
+  wrap.appendChild(j === 0 ? makeGrid('layout', pi) : makeGrid('data', pi, j - 1));
+  p.appendChild(wrap);
+  p.dataset.built = '1';
 }
 
 function switchOuterTab(k) {
   activePlate = k;
+  ensureGrid(k, activeSubTabs[k] ?? 0);
   document.querySelectorAll('#outerTabs .fx-tab-btn').forEach((b, i) => b.classList.toggle('active', i === k));
   document.querySelectorAll('#outerTabContents > .fx-tab-pane').forEach((p, i) => p.classList.toggle('active', i === k));
   document.getElementById('fillStartPlate').value = k;
@@ -533,6 +618,7 @@ function switchOuterTab(k) {
 
 function switchInnerTab(pi, k) {
   activeSubTabs[pi] = k;
+  ensureGrid(pi, k);
   const pane = document.getElementById(`outer-pane-${pi}`);
   pane.querySelectorAll('.fx-inner-tab-btn').forEach((b, i) => b.classList.toggle('active', i === k));
   pane.querySelectorAll('.fx-inner-tab-pane').forEach((p, i) => p.classList.toggle('active', i === k));
@@ -552,9 +638,14 @@ function renderStartPlateSelect() {
 
 // ── Actions ─────────────────────────────────────────────────────────────────
 function clearCurrentGrid() {
-  const kind = (activeSubTabs[activePlate] ?? 0) === 0 ? 'layout' : 'data';
-  store[kind][activePlate] = kind === 'layout' ? defaultLayout() : emptyGrid();
-  refreshGrid(kind, activePlate);
+  const sub = activeSubTabs[activePlate] ?? 0;
+  if (sub === 0) {
+    store.layout[activePlate] = defaultLayout();
+    refreshGrid('layout', activePlate);
+  } else {
+    store.data[activePlate][sub - 1] = emptyGrid();
+    refreshGrid('data', activePlate, sub - 1);
+  }
   updateBadges(activePlate);
 }
 
@@ -616,16 +707,25 @@ function handleCsv(file) {
   fetch('/fixed/parse_csv', { method: 'POST', body: fd })
     .then(async r => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`); return b; })
     .then(body => {
-      const n = body.plates.length;
-      document.getElementById('nPlates').value = n;
-      ensureStore(n);
-      body.plates.forEach((g, i) => { store.data[i] = g.map(row => row.map(v => v === null ? '' : String(v))); });
+      // CSV plates fill the sheets in order: P1 A, P1 B, …, P2 A, P2 B, …
+      const n = body.plates.length, m = nPseudo();
+      const np = Math.min(60, Math.ceil(n / m));
+      document.getElementById('nPlates').value = np;
+      ensureStore(np);
+      body.plates.slice(0, np * m).forEach((g, i) => {
+        store.data[Math.floor(i / m)][i % m] = g.map(row => row.map(v => v === null ? '' : String(v)));
+      });
       renderPlates();
       zone.classList.add('upload-dropzone--has-file');
       document.getElementById('csvDropText').innerHTML =
         `<div style="font-weight: 600;">${file.name}</div><div class="fx-hint">Click or drop to replace</div>`;
       const modeLbl = body.mode === 'standard' ? 'Standard format' : 'Data Only format';
-      showDetect(`<span class="fx-chip">${modeLbl}</span><span class="fx-chip">${n} plate${n === 1 ? '' : 's'} detected</span>`);
+      let chips = `<span class="fx-chip">${modeLbl}</span><span class="fx-chip">${n} plate${n === 1 ? '' : 's'} detected</span>`;
+      if (m > 1) {
+        chips += `<span class="fx-chip">→ ${np} layout${np === 1 ? '' : 's'} × ${m} pseudotypes</span>`;
+        if (n % m) chips += `<span class="fx-chip error">${n} plates is not a multiple of ${m} pseudotypes — Plate ${np} is incomplete</span>`;
+      }
+      showDetect(chips);
     })
     .catch(err => {
       document.getElementById('csvDropText').innerHTML =
@@ -792,14 +892,20 @@ function setStatus(msg, isErr) {
 }
 
 function triggerGenerate() {
-  const n = nPlates();
-  const missingData = [], missingLayout = [];
+  const n = nPlates(), m = nPseudo(), pts = pseudotypes(), pm = pseudoMode();
+  ensureStore(n);
+  // One sheet per plate x pseudotype, each sharing that plate's layout
+  const sheets = [], missingData = [], missingLayout = [];
   for (let i = 0; i < n; i++) {
-    if (!gridHasData(store.data[i])) missingData.push(i + 1);
     if (!layoutHasSamples(store.layout[i])) missingLayout.push(i + 1);
+    for (let k = 0; k < m; k++) {
+      const name = sheetName(i, k, pts);
+      if (!gridHasData(store.data[i][k])) missingData.push(name);
+      sheets.push({ name, pseudotype: pm ? pts[k] : null, layout: store.layout[i], data: store.data[i][k] });
+    }
   }
-  if (missingData.length === n) { ntaToast('No plate data yet — upload a CSV first', 'warning'); return; }
-  if (missingData.length)   ntaToast(`No data on plate ${missingData.join(', ')}`, 'warning');
+  if (missingData.length === sheets.length) { ntaToast('No plate data yet — upload a CSV first', 'warning'); return; }
+  if (missingData.length)   ntaToast(`No data on ${missingData.join(', ')}`, 'warning');
   if (missingLayout.length) ntaToast(`No samples in the layout for plate ${missingLayout.join(', ')}`, 'warning');
 
   const payload = {
@@ -807,9 +913,7 @@ function triggerGenerate() {
     date: document.getElementById('dateInput').value,
     controls: controls(),
     controlCount: ctrlCount,
-    plates: Array.from({length: n}, (_, i) => ({
-      name: `Plate ${i + 1}`, layout: store.layout[i], data: store.data[i],
-    })),
+    plates: sheets,
   };
   const t = payload.title.replace(/[^\w\- ]/g, '').trim().replace(/ /g, '_') || 'Fixed_Dilution_Results';
   const filename = payload.date ? `${t}_${payload.date}.xlsx` : `${t}.xlsx`;
@@ -837,6 +941,13 @@ function triggerGenerate() {
 
 // ── Init ────────────────────────────────────────────────────────────────────
 document.getElementById('nPlates').addEventListener('change', renderPlates);
+document.getElementById('nPseudo').addEventListener('change', renderPlates);
+// Typing IDs sets the pseudotype count to match
+document.getElementById('pseudoIds').addEventListener('input', () => {
+  const ids = rawPseudoIds();
+  if (ids.length) document.getElementById('nPseudo').value = Math.min(MAX_PSEUDO, ids.length);
+  renderPlates();
+});
 document.getElementById('nControls').addEventListener('change', onControlCountChange);
 document.getElementById('sampleList').addEventListener('input', () => {
   const n = parseSampleList().length;

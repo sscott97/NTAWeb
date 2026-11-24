@@ -91,7 +91,7 @@
           <span>Boundary</span>
           <label style="position:relative;display:inline-block;width:30px;height:17px;cursor:pointer;" title="Include values outside detection range (≤A5 or ≥A11) substituted with the limit dilution">
             <input type="checkbox" id="boundaryToggle" style="opacity:0;width:0;height:0;" onchange="onBoundaryToggle()" checked>
-            <span id="bTrack" style="position:absolute;inset:0;border-radius:9px;background:var(--accent,#28a745);transition:background 0.18s;pointer-events:none;"></span>
+            <span id="bTrack" style="position:absolute;inset:0;border-radius:9px;background:var(--toggle-on,#28a745);transition:background 0.18s;pointer-events:none;"></span>
             <span id="bThumb" style="position:absolute;top:2.5px;left:15.5px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left 0.18s;pointer-events:none;"></span>
           </label>
         </div>
@@ -134,14 +134,14 @@
         <div id="errorsTableWrap" style="overflow-x:auto;">
           <table style="width:100%;border-collapse:collapse;font-size:0.82rem;">
             <thead>
-              <tr style="background:var(--bg-card,#f8f9fa);border-bottom:2px solid var(--border,#dee2e6);">
+              <tr style="background:var(--bg-subtle,#f8f9fa);border-bottom:2px solid var(--border,#dee2e6);">
                 <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Error Type</th>
                 <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Plate</th>
                 <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Section</th>
                 <th style="padding:0.5rem 0.75rem;text-align:left;font-weight:600;">Pseudotype</th>
                 <th style="padding:0.5rem 0.75rem;text-align:left;font-weight:600;">Sample ID</th>
                 <th style="padding:0.5rem 0.75rem;text-align:left;white-space:nowrap;font-weight:600;">Dilution point</th>
-                <th style="padding:0.5rem 0.75rem;text-align:center;white-space:nowrap;font-weight:600;">Log₂ Fold Diff</th>
+                <th style="padding:0.5rem 0.75rem;text-align:center;white-space:nowrap;font-weight:600;">Deviation</th>
               </tr>
             </thead>
             <tbody id="errorsTableBody"></tbody>
@@ -158,6 +158,7 @@
       <div class="d-flex align-items-center gap-2">
         <span class="card-chevron collapsed" id="chevron-discrepancies-body">▾</span>
         <span style="font-weight:600;">Titre Discrepancies</span>
+        <span style="font-size:0.75rem;color:var(--text-dim,#888);">(replicate CV &gt;{{ cv_threshold_pct }}% or outside dilution range)</span>
         <span id="disc-badge-nt50" style="background:#e67e22;color:#fff;font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:10px;display:none;"></span>
         <span id="disc-badge-nt90" style="background:#e67e22;color:#fff;font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:10px;display:none;"></span>
       </div>
@@ -277,7 +278,7 @@
 }
 .opt-pill.on {
   background: var(--teal, #2e6b7b);
-  color: #f5f0e4;
+  color: var(--on-accent-soft, #f5f0e4);
   border-color: var(--teal-dim, #1e4f5e);
 }
 .opt-pill--wide {
@@ -690,7 +691,7 @@ function generateGraph() {
    ═══════════════════════════════════════════════════════ */
 function onBoundaryToggle() {
   boxplotBoundary = document.getElementById('boundaryToggle').checked;
-  document.getElementById('bTrack').style.background = boxplotBoundary ? 'var(--accent, #28a745)' : '#bbb';
+  document.getElementById('bTrack').style.background = boxplotBoundary ? 'var(--toggle-on, #28a745)' : 'var(--toggle-off, #bbb)';
   document.getElementById('bThumb').style.left       = boxplotBoundary ? '15.5px' : '2.5px';
   loadBoxplotData(currentThreshold);
 }
@@ -736,6 +737,9 @@ function loadBoxplotData(threshold) {
     });
 }
 
+/* Redraw with the new palette if the theme is switched while this page is open */
+document.addEventListener('nta-theme-change', function() { loadBoxplotData(currentThreshold); });
+
 /* ── Canvas draw ── */
 function percentile(sorted, p) {
   if (sorted.length === 1) return sorted[0];
@@ -751,6 +755,25 @@ function fmtLogTick(p) {
   if (v>=1000)  return (v/1000).toFixed(1).replace(/\.0$/,'')+'k';
   if (v<1) return v.toPrecision(1);
   return v.toFixed(0);
+}
+
+/* Axis / grid / label colours come from CSS tokens so the plot follows the
+   active theme. BOXPLOT_LIGHT holds the light values: it is the fallback, and
+   what the PNG export always uses (the export is composited onto white). */
+var BOXPLOT_LIGHT = {
+  grid: 'rgba(120,100,65,0.13)', gridMinor: 'rgba(120,100,65,0.05)',
+  axis: '#7a6e60', label: '#6b6055', muted: '#999'
+};
+function boxplotPalette() {
+  var t = window.ntaTheme;
+  if (!t) return BOXPLOT_LIGHT;
+  return {
+    grid:      t.token('--chart-grid',       BOXPLOT_LIGHT.grid),
+    gridMinor: t.token('--chart-grid-minor', BOXPLOT_LIGHT.gridMinor),
+    axis:      t.token('--chart-axis',       BOXPLOT_LIGHT.axis),
+    label:     t.token('--chart-label',      BOXPLOT_LIGHT.label),
+    muted:     t.token('--chart-muted',      BOXPLOT_LIGHT.muted)
+  };
 }
 
 function drawBoxplot(groups, titreLabel) {
@@ -816,46 +839,52 @@ function drawBoxplot(groups, titreLabel) {
 
   var nG = logStats.length, gW = plotW/nG, bW = Math.min(gW*0.48, 72);
 
-  /* Grid */
-  ctx.font = '10px Calibri, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-  for (var p=lgFloor; p<=lgCeil; p++) {
-    var ty = yS(p);
-    ctx.strokeStyle = 'rgba(120,100,65,0.13)'; ctx.lineWidth = 0.8;
-    ctx.beginPath(); ctx.moveTo(PAD.left,ty); ctx.lineTo(W-PAD.right,ty); ctx.stroke();
-    ctx.fillStyle = '#7a6e60'; ctx.fillText(fmtLogTick(p), PAD.left-6, ty);
-    if (lgRange <= 5) {
-      [2,3,4,5,6,7,8,9].forEach(function(m){
-        var ml = p+Math.log10(m); if (ml>lgCeil) return;
-        ctx.strokeStyle='rgba(120,100,65,0.05)'; ctx.lineWidth=0.4;
-        ctx.beginPath(); ctx.moveTo(PAD.left,yS(ml)); ctx.lineTo(W-PAD.right,yS(ml)); ctx.stroke();
-      });
-    }
-  }
-  ctx.save();
-  ctx.translate(14, PAD.top+plotH/2); ctx.rotate(-Math.PI/2);
-  ctx.textAlign='center'; ctx.fillStyle='#7a6e60'; ctx.font='bold 11px Calibri, Arial, sans-serif';
-  ctx.fillText(titreLabel+' (log₁₀)', 0, 0); ctx.restore();
+  /* Point jitter is fixed once so a repaint (e.g. for export) matches the screen */
+  logStats.forEach(function(s){ s.jitter = s.lv.map(function(){ return (Math.random()-0.5)*bW*0.55; }); });
 
-  /* Boxes */
-  logStats.forEach(function(s, i) {
-    var cx = PAD.left+gW*i+gW/2, col=s.col, capW=bW*0.38;
-    var bTop=yS(s.q3), bBot=yS(s.q1);
-    ctx.strokeStyle=col; ctx.lineWidth=1.5;
-    ctx.beginPath(); ctx.moveTo(cx,yS(s.wHi)); ctx.lineTo(cx,yS(s.wLo)); ctx.stroke();
-    [s.wHi, s.wLo].forEach(function(w){
-      ctx.beginPath(); ctx.moveTo(cx-capW/2,yS(w)); ctx.lineTo(cx+capW/2,yS(w)); ctx.stroke();
+  function paint(ctx, pal) {
+    /* Grid */
+    ctx.font = '10px Calibri, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (var p=lgFloor; p<=lgCeil; p++) {
+      var ty = yS(p);
+      ctx.strokeStyle = pal.grid; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(PAD.left,ty); ctx.lineTo(W-PAD.right,ty); ctx.stroke();
+      ctx.fillStyle = pal.axis; ctx.fillText(fmtLogTick(p), PAD.left-6, ty);
+      if (lgRange <= 5) {
+        [2,3,4,5,6,7,8,9].forEach(function(m){
+          var ml = p+Math.log10(m); if (ml>lgCeil) return;
+          ctx.strokeStyle=pal.gridMinor; ctx.lineWidth=0.4;
+          ctx.beginPath(); ctx.moveTo(PAD.left,yS(ml)); ctx.lineTo(W-PAD.right,yS(ml)); ctx.stroke();
+        });
+      }
+    }
+    ctx.save();
+    ctx.translate(14, PAD.top+plotH/2); ctx.rotate(-Math.PI/2);
+    ctx.textAlign='center'; ctx.fillStyle=pal.axis; ctx.font='bold 11px Calibri, Arial, sans-serif';
+    ctx.fillText(titreLabel+' (log₁₀)', 0, 0); ctx.restore();
+
+    /* Boxes */
+    logStats.forEach(function(s, i) {
+      var cx = PAD.left+gW*i+gW/2, col=s.col, capW=bW*0.38;
+      var bTop=yS(s.q3), bBot=yS(s.q1);
+      ctx.strokeStyle=col; ctx.lineWidth=1.5;
+      ctx.beginPath(); ctx.moveTo(cx,yS(s.wHi)); ctx.lineTo(cx,yS(s.wLo)); ctx.stroke();
+      [s.wHi, s.wLo].forEach(function(w){
+        ctx.beginPath(); ctx.moveTo(cx-capW/2,yS(w)); ctx.lineTo(cx+capW/2,yS(w)); ctx.stroke();
+      });
+      ctx.fillStyle=hexToRgba(col,0.18); ctx.fillRect(cx-bW/2,bTop,bW,bBot-bTop);
+      ctx.strokeStyle=col; ctx.lineWidth=1.8; ctx.strokeRect(cx-bW/2,bTop,bW,bBot-bTop);
+      ctx.strokeStyle=col; ctx.lineWidth=2.5;
+      ctx.beginPath(); ctx.moveTo(cx-bW/2,yS(s.med)); ctx.lineTo(cx+bW/2,yS(s.med)); ctx.stroke();
+      ctx.fillStyle=hexToRgba(col,0.5);
+      s.lv.forEach(function(v, k){ ctx.beginPath(); ctx.arc(cx+s.jitter[k],yS(v),2.2,0,Math.PI*2); ctx.fill(); });
+      s.outliers.forEach(function(v){ ctx.strokeStyle=col; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(cx,yS(v),4,0,Math.PI*2); ctx.stroke(); });
+      ctx.fillStyle=pal.label; ctx.font='bold 11px Calibri, Arial, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='top';
+      ctx.fillText(s.label.length>16?s.label.slice(0,14)+'…':s.label, cx, H-PAD.bottom+8);
+      ctx.fillStyle=pal.muted; ctx.font='9px Calibri, Arial, sans-serif'; ctx.fillText('n='+s.n, cx, H-PAD.bottom+23);
     });
-    ctx.fillStyle=hexToRgba(col,0.18); ctx.fillRect(cx-bW/2,bTop,bW,bBot-bTop);
-    ctx.strokeStyle=col; ctx.lineWidth=1.8; ctx.strokeRect(cx-bW/2,bTop,bW,bBot-bTop);
-    ctx.strokeStyle=col; ctx.lineWidth=2.5;
-    ctx.beginPath(); ctx.moveTo(cx-bW/2,yS(s.med)); ctx.lineTo(cx+bW/2,yS(s.med)); ctx.stroke();
-    ctx.fillStyle=hexToRgba(col,0.5);
-    s.lv.forEach(function(v){ var j=(Math.random()-0.5)*bW*0.55; ctx.beginPath(); ctx.arc(cx+j,yS(v),2.2,0,Math.PI*2); ctx.fill(); });
-    s.outliers.forEach(function(v){ ctx.strokeStyle=col; ctx.lineWidth=1.2; ctx.beginPath(); ctx.arc(cx,yS(v),4,0,Math.PI*2); ctx.stroke(); });
-    ctx.fillStyle='#6b6055'; ctx.font='bold 11px Calibri, Arial, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='top';
-    ctx.fillText(s.label.length>16?s.label.slice(0,14)+'…':s.label, cx, H-PAD.bottom+8);
-    ctx.fillStyle='#999'; ctx.font='9px Calibri, Arial, sans-serif'; ctx.fillText('n='+s.n, cx, H-PAD.bottom+23);
-  });
+  }
+  paint(ctx, boxplotPalette());
 
   /* Legend */
   var lh='<div style="display:flex;gap:1rem;flex-wrap:wrap;font-size:0.72rem;padding:0.5rem 0;">';
@@ -875,7 +904,13 @@ function drawBoxplot(groups, titreLabel) {
     var ctx2 = offscreen.getContext('2d');
     ctx2.fillStyle = '#ffffff';
     ctx2.fillRect(0, 0, offscreen.width, offscreen.height);
-    ctx2.drawImage(boxplotCanvas, 0, 0);
+    if (window.ntaTheme && window.ntaTheme.isDark()) {
+      // On-screen ink is light-on-dark here; repaint in the light palette for the white export
+      ctx2.scale(dpr, dpr);
+      paint(ctx2, BOXPLOT_LIGHT);
+    } else {
+      ctx2.drawImage(boxplotCanvas, 0, 0);
+    }
     var lnk=document.createElement('a'); lnk.download=titreLabel+'_boxplot.png';
     lnk.href=offscreen.toDataURL('image/png'); lnk.click();
   };
@@ -969,13 +1004,13 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
       var labelColor = '#888';
       if (data.label_status === 'labelled') {
         labelText = 'Labelled';
-        labelColor = '#28a745';
+        labelColor = 'var(--status-ok, #28a745)';
       } else if (data.label_status === 'partial') {
         labelText = (data.num_labelled || '?') + '/' + data.num_samples + ' Labelled';
-        labelColor = '#f39c12';
+        labelColor = 'var(--status-warn, #f39c12)';
       } else if (data.label_status === 'unlabelled') {
         labelText = 'Unlabelled';
-        labelColor = '#e74c3c';
+        labelColor = 'var(--status-bad, #e74c3c)';
       }
 
       var hasErrors = data.error_flagging_enabled;
@@ -1006,7 +1041,7 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
 
       if (hasErrors) {
         var errCount = data.error_count || 0;
-        var errColor = errCount > 0 ? '#e74c3c' : '#28a745';
+        var errColor = errCount > 0 ? 'var(--status-bad, #e74c3c)' : 'var(--status-ok, #28a745)';
         var errLabel = errCount > 0 ? (errCount + ' Flagged') : 'None';
         var errIcon = errCount > 0 ? '!' : '✓';
 
@@ -1021,8 +1056,8 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
       /* Titre discrepancy counters — secondary row */
       var nt50Disc = data.disc_nt50 || 0;
       var nt90Disc = data.disc_nt90 || 0;
-      var c50 = nt50Disc > 0 ? '#e67e22' : '#28a745';
-      var c90 = nt90Disc > 0 ? '#e67e22' : '#28a745';
+      var c50 = nt50Disc > 0 ? 'var(--status-alert, #e67e22)' : 'var(--status-ok, #28a745)';
+      var c90 = nt90Disc > 0 ? 'var(--status-alert, #e67e22)' : 'var(--status-ok, #28a745)';
       html +=
         '<div class="col-12" style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border,rgba(120,100,65,0.14));display:flex;justify-content:center;gap:3rem;flex-wrap:wrap;">' +
           '<div style="text-align:center;">' +
@@ -1046,7 +1081,7 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
             d.errors.forEach(function(e) {
               var isRaw = e.error_type.toLowerCase().indexOf('raw') !== -1;
               var isPlateau = e.error_type === 'NSC Plateau';
-              var rowBg = isPlateau ? '#fef3e8' : (isRaw ? '#fffbec' : '#fff5f5');
+              var rowBg = isPlateau ? 'var(--row-plateau-bg, #fef3e8)' : (isRaw ? 'var(--row-raw-bg, #fffbec)' : 'var(--row-error-bg, #fff5f5)');
               var tr = '<tr style="border-bottom:1px solid var(--border,#dee2e6);background:' + rowBg + ';">' +
                 '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + e.error_type + '</td>' +
                 '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + e.plate + '</td>' +
@@ -1054,7 +1089,7 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
                 '<td style="padding:0.4rem 0.75rem;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + e.pseudotype + '">' + e.pseudotype + '</td>' +
                 '<td style="padding:0.4rem 0.75rem;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + e.sample_id + '">' + e.sample_id + '</td>' +
                 '<td style="padding:0.4rem 0.75rem;white-space:nowrap;">' + e.metric + '</td>' +
-                '<td style="padding:0.4rem 0.75rem;text-align:center;font-weight:700;color:#e74c3c;white-space:nowrap;">' + e.log2_fold_diff.toFixed(2) + '</td>' +
+                '<td style="padding:0.4rem 0.75rem;text-align:center;font-weight:700;color:var(--status-bad, #e74c3c);white-space:nowrap;">' + e.deviation + '</td>' +
                 '</tr>';
               tbody.insertAdjacentHTML('beforeend', tr);
             });
@@ -1132,7 +1167,7 @@ function renderDiscrepancySection(label, items) {
 
   html += '<div style="overflow-x:auto;">';
   html += '<table style="width:100%;border-collapse:collapse;font-size:0.82rem;">';
-  html += '<thead><tr style="background:var(--bg-card,#f8f9fa);border-bottom:2px solid var(--border,#dee2e6);">';
+  html += '<thead><tr style="background:var(--bg-subtle,#f8f9fa);border-bottom:2px solid var(--border,#dee2e6);">';
   html += '<th style="padding:0.4rem 0.75rem;text-align:left;font-weight:600;">Pseudotype</th>';
   html += '<th style="padding:0.4rem 0.75rem;text-align:left;font-weight:600;">Sample</th>';
   html += '<th style="padding:0.4rem 0.75rem;text-align:left;font-weight:600;white-space:nowrap;">Plate</th>';
@@ -1140,6 +1175,7 @@ function renderDiscrepancySection(label, items) {
     html += '<th style="padding:0.4rem 0.75rem;text-align:center;font-weight:600;white-space:nowrap;">Rep ' + (i + 1) + '</th>';
   }
   html += '<th style="padding:0.4rem 0.75rem;text-align:center;font-weight:600;white-space:nowrap;">Mean</th>';
+  html += '<th style="padding:0.4rem 0.75rem;text-align:center;font-weight:600;white-space:nowrap;">CV (%)</th>';
   html += '</tr></thead><tbody>';
 
   items.forEach(function(it) {
@@ -1150,7 +1186,7 @@ function renderDiscrepancySection(label, items) {
     for (var j = 0; j < maxReps; j++) {
       var rep = it.reps[j];
       if (rep) {
-        var cellStyle = 'padding:0.4rem 0.75rem;text-align:center;' + (rep.is_boundary ? 'color:#e67e22;font-weight:700;' : '');
+        var cellStyle = 'padding:0.4rem 0.75rem;text-align:center;' + (rep.is_boundary ? 'color:var(--status-alert, #e67e22);font-weight:700;' : '');
         html += '<td style="' + cellStyle + '">' + rep.display + '</td>';
       } else {
         html += '<td style="padding:0.4rem 0.75rem;text-align:center;">—</td>';
@@ -1158,6 +1194,10 @@ function renderDiscrepancySection(label, items) {
     }
     var meanDisplay = it.mean !== null && it.mean !== undefined ? it.mean : '<span style="color:var(--text-dim);">—</span>';
     html += '<td style="padding:0.4rem 0.75rem;text-align:center;font-weight:600;">' + meanDisplay + '</td>';
+    /* CV of the in-range replicates — highlighted when above the threshold */
+    var cvDisplay = it.cv !== null && it.cv !== undefined ? it.cv : '<span style="color:var(--text-dim);">—</span>';
+    var cvStyle = 'padding:0.4rem 0.75rem;text-align:center;' + (it.cv_flag ? 'color:var(--status-bad, #e74c3c);font-weight:700;' : '');
+    html += '<td style="' + cvStyle + '">' + cvDisplay + '</td>';
     html += '</tr>';
   });
 

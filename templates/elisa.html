@@ -160,12 +160,12 @@ table.elisa-grid tbody tr:hover td:not(:first-child):not(.well-pos):not(.well-ne
   background: var(--bg-raised);
 }
 /* Control wells */
-table.elisa-grid td.well-pos { background: rgba(40,167,69,0.09); }
-table.elisa-grid td.well-neg { background: rgba(220,53,69,0.08); }
+table.elisa-grid td.well-pos { background: var(--well-pos-bg, rgba(40,167,69,0.09)); }
+table.elisa-grid td.well-neg { background: var(--well-neg-bg, rgba(220,53,69,0.08)); }
 table.elisa-grid td.well-pos input:not(:focus),
 table.elisa-grid td.well-neg input:not(:focus) { background: transparent; }
 table.elisa-grid td.well-pos input:focus,
-table.elisa-grid td.well-neg input:focus { background: rgba(255,255,255,.8); }
+table.elisa-grid td.well-neg input:focus { background: var(--well-focus-bg, rgba(255,255,255,.8)); }
 
 /* ── Section hint dots ───────────────────────────────────────────────────── */
 .elisa-ctrl-dot {

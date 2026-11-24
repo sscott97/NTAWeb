@@ -12,8 +12,8 @@
   </div>
 
   <!-- Quick Start -->
-  <div class="card mb-4" style="border-left: 4px solid #28a745;">
-    <div class="card-header d-flex align-items-center gap-2" style="background: #f0f9f4;">
+  <div class="card mb-4" style="border-left: 4px solid var(--status-ok, #28a745);">
+    <div class="card-header d-flex align-items-center gap-2" style="background: var(--tint-mint-bg, #f0f9f4);">
       <span style="font-weight: 600;">Quick Start Guide</span>
     </div>
     <div class="card-body">
@@ -74,7 +74,7 @@
 
       {% for title, desc in requirements %}
       <div class="d-flex gap-3 mb-3" style="padding-bottom: 0.75rem; {% if not loop.last %}border-bottom: 1px solid var(--border, #e9ecef);{% endif %}">
-        <div style="flex-shrink: 0; color: #28a745; margin-top: 2px; font-size: 1.1rem; font-weight: 700;">✓</div>
+        <div style="flex-shrink: 0; color: var(--status-ok, #28a745); margin-top: 2px; font-size: 1.1rem; font-weight: 700;">✓</div>
         <div style="flex: 1;">
           <div style="font-weight: 600; color: var(--text-primary, #222); font-size: 0.9rem; margin-bottom: 2px;">{{ title }}</div>
           <div style="font-size: 0.88rem; color: var(--text-mid, #555); line-height: 1.55;">{{ desc | safe }}</div>
@@ -109,9 +109,9 @@
         align-items: flex-start;
         padding: 1rem;
         margin-bottom: 0.75rem;
-        background: linear-gradient(to right, #f8f9fa 0%, #ffffff 100%);
-        border: 1px solid #dee2e6;
-        border-left: 4px solid #28a745;
+        background: linear-gradient(to right, var(--bg-subtle, #f8f9fa) 0%, var(--bg-surface, #ffffff) 100%);
+        border: 1px solid var(--line-subtle, #dee2e6);
+        border-left: 4px solid var(--status-ok, #28a745);
         border-radius: 6px;
         transition: all 0.2s ease;
       " onmouseover="this.style.boxShadow='0 2px 8px rgba(0,0,0,0.08)'" onmouseout="this.style.boxShadow='none'">
@@ -131,8 +131,8 @@
           box-shadow: 0 2px 4px rgba(40, 167, 69, 0.3);
         ">{{ num }}</div>
         <div style="flex: 1;">
-          <div style="font-weight: 600; color: #212529; margin-bottom: 4px; font-size: 0.95rem;">{{ title }}</div>
-          <div style="font-size: 0.88rem; color: #555; line-height: 1.6;">{{ desc | safe }}</div>
+          <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 4px; font-size: 0.95rem;">{{ title }}</div>
+          <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6;">{{ desc | safe }}</div>
         </div>
       </div>
       {% endfor %}
@@ -154,18 +154,18 @@
         Sample IDs are <strong>optional</strong>. The application handles missing sample IDs intelligently:
       </p>
 
-      <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6; margin-bottom: 1rem;">
-        <div style="font-weight: 600; color: #212529; margin-bottom: 8px; font-size: 0.9rem;">With Sample IDs Provided</div>
-        <div style="font-size: 0.88rem; color: #555; line-height: 1.6;">
-          Quadrants are labeled with the sample IDs you enter (comma-separated). Example: <code style="background: white; padding: 2px 6px; border-radius: 3px; font-size: 0.85em;">Sample1, Sample2, Sample3</code>
+      <div style="background: var(--bg-subtle, #f8f9fa); padding: 1rem; border-radius: 6px; border: 1px solid var(--line-subtle, #dee2e6); margin-bottom: 1rem;">
+        <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 8px; font-size: 0.9rem;">With Sample IDs Provided</div>
+        <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6;">
+          Quadrants are labeled with the sample IDs you enter (comma-separated). Example: <code style="background: var(--bg-surface, white); padding: 2px 6px; border-radius: 3px; font-size: 0.85em;">Sample1, Sample2, Sample3</code>
         </div>
       </div>
 
-      <div style="background: #fff3cd; padding: 1rem; border-radius: 6px; border: 1px solid #ffc107; margin-bottom: 1rem;">
-        <div style="font-weight: 600; color: #856404; margin-bottom: 8px; font-size: 0.9rem;">Without Sample IDs (Left Blank)</div>
-        <div style="font-size: 0.88rem; color: #856404; line-height: 1.6;">
+      <div style="background: var(--tint-amber-bg, #fff3cd); padding: 1rem; border-radius: 6px; border: 1px solid var(--tint-amber-line, #ffc107); margin-bottom: 1rem;">
+        <div style="font-weight: 600; color: var(--tint-amber-ink, #856404); margin-bottom: 8px; font-size: 0.9rem;">Without Sample IDs (Left Blank)</div>
+        <div style="font-size: 0.88rem; color: var(--tint-amber-ink, #856404); line-height: 1.6;">
           <strong>Linear interpolation</strong> (NT50/NT90): Quadrants are left blank in the Excel file. Appear as Unlabelled on the Summary Sheet.<br>
-          <strong>Curve fitting</strong> (IC50): Samples are automatically labeled as <code style="background: white; padding: 2px 6px; border-radius: 3px; font-size: 0.85em;">Unlabelled1</code>, <code style="background: white; padding: 2px 6px; border-radius: 3px; font-size: 0.85em;">Unlabelled2</code>, etc. This ensures all quadrants are processed and identifiable.
+          <strong>Curve fitting</strong> (IC50): Samples are automatically labeled as <code style="background: var(--bg-surface, white); padding: 2px 6px; border-radius: 3px; font-size: 0.85em;">Unlabelled1</code>, <code style="background: var(--bg-surface, white); padding: 2px 6px; border-radius: 3px; font-size: 0.85em;">Unlabelled2</code>, etc. This ensures all quadrants are processed and identifiable.
         </div>
       </div>
 
@@ -180,7 +180,7 @@
     </div>
     <div class="card-body" style="padding-bottom: 0.5rem;">
 
-      <h6 style="color: #28a745; font-weight: 600; margin-bottom: 1rem;">Excel Workbook Output</h6>
+      <h6 style="color: var(--status-ok, #28a745); font-weight: 600; margin-bottom: 1rem;">Excel Workbook Output</h6>
       
       {% set excel_outputs = [
         ('Data Summary Sheet', 'First sheet containing NT50 and NT90 values for all samples across all plates. Includes triplicate measurements and averages. Values below detection limit show ≤ symbol, values above show ≥ symbol.'),
@@ -190,7 +190,7 @@
 
       {% for title, desc in excel_outputs %}
       <div class="d-flex gap-3 mb-3" style="padding-bottom: 0.75rem; {% if not loop.last %}border-bottom: 1px solid var(--border, #e9ecef);{% endif %}">
-        <div style="flex-shrink: 0; color: #28a745; margin-top: 2px; font-size: 1rem; font-weight: 700;">▸</div>
+        <div style="flex-shrink: 0; color: var(--status-ok, #28a745); margin-top: 2px; font-size: 1rem; font-weight: 700;">▸</div>
         <div style="flex: 1;">
           <div style="font-weight: 600; color: var(--text-primary, #222); font-size: 0.9rem; margin-bottom: 3px;">{{ title }}</div>
           <div style="font-size: 0.88rem; color: var(--text-mid, #555); line-height: 1.55;">{{ desc }}</div>
@@ -198,7 +198,7 @@
       </div>
       {% endfor %}
 
-      <h6 style="color: #28a745; font-weight: 600; margin-top: 1.5rem; margin-bottom: 1rem;">Curve Fitting Output</h6>
+      <h6 style="color: var(--status-ok, #28a745); font-weight: 600; margin-top: 1.5rem; margin-bottom: 1rem;">Curve Fitting Output</h6>
       
       <p style="font-size: 0.88rem; color: var(--text-mid, #666); margin-bottom: 1rem;">
         After processing your Excel file, you can perform <strong>sigmoid curve fitting</strong> for more detailed analysis:
@@ -206,13 +206,13 @@
 
       {% set curve_outputs = [
         ('IC50s CSV File', 'Contains fitted sigmoid parameters: <strong>IC50</strong> (inflection point in log₂ dilution), <strong>Titre</strong> (2<sup>−IC50</sup>), <strong>Upper/Lower</strong> bounds, <strong>Slope</strong>, <strong>R²</strong> (goodness of fit), and <strong>Quality</strong> flags (Good/Unstable).'),
-        ('Sigmoid Fit Plots (PNG)', 'One plot per virus showing all samples with fitted sigmoid curves overlaid on actual data points. Curves are color-coded: <span style="color: #3498db; font-weight: 600;">Blue = Good fits</span>, <span style="color: #e74c3c; font-weight: 600;">Red = Unstable fits</span>.'),
+        ('Sigmoid Fit Plots (PNG)', 'One plot per virus showing all samples with fitted sigmoid curves overlaid on actual data points. Curves are color-coded: <span style="color: var(--status-info, #3498db); font-weight: 600;">Blue = Good fits</span>, <span style="color: var(--status-bad, #e74c3c); font-weight: 600;">Red = Unstable fits</span>.'),
         ('Quality Assessment', '<strong>Good:</strong> Parameters within normal ranges, reliable fit. <strong>Unstable:</strong> Parameters at boundary limits, interpret with caution. Flat curves (R² < 0.5) are displayed as horizontal lines.')
       ] %}
 
       {% for title, desc in curve_outputs %}
       <div class="d-flex gap-3 mb-3" style="padding-bottom: 0.75rem; {% if not loop.last %}border-bottom: 1px solid var(--border, #e9ecef);{% endif %}">
-        <div style="flex-shrink: 0; color: #28a745; margin-top: 2px; font-size: 1rem; font-weight: 700;">▸</div>
+        <div style="flex-shrink: 0; color: var(--status-ok, #28a745); margin-top: 2px; font-size: 1rem; font-weight: 700;">▸</div>
         <div style="flex: 1;">
           <div style="font-weight: 600; color: var(--text-primary, #222); font-size: 0.9rem; margin-bottom: 3px;">{{ title }}</div>
           <div style="font-size: 0.88rem; color: var(--text-mid, #555); line-height: 1.55;">{{ desc | safe }}</div>
@@ -231,50 +231,50 @@
     <div class="card-body" style="font-size: 0.9rem; color: var(--text-mid, #444); line-height: 1.75;">
 
       <!-- Linear Interpolation -->
-      <div style="background: #e7f3ff; padding: 1.25rem; border-radius: 8px; border-left: 4px solid #2196F3; margin-bottom: 1.25rem;">
-        <div style="font-weight: 700; color: #1565C0; margin-bottom: 8px; font-size: 1rem;">Linear Interpolation (Default Method)</div>
-        <div style="font-size: 0.88rem; color: #1565C0; line-height: 1.7; margin-bottom: 8px;">
+      <div style="background: var(--tint-blue-bg, #e7f3ff); padding: 1.25rem; border-radius: 8px; border-left: 4px solid var(--tint-blue-line, #2196F3); margin-bottom: 1.25rem;">
+        <div style="font-weight: 700; color: var(--tint-blue-ink, #1565C0); margin-bottom: 8px; font-size: 1rem;">Linear Interpolation (Default Method)</div>
+        <div style="font-size: 0.88rem; color: var(--tint-blue-ink, #1565C0); line-height: 1.7; margin-bottom: 8px;">
           <strong>Overview:</strong> Calculates NT50 and NT90 titres by finding the dilution at which the luminescence signal crosses 50% or 90% of the no-serum control (NSC) value.
         </div>
-        <div style="font-size: 0.88rem; color: #1565C0; line-height: 1.7; margin-bottom: 8px;">
-          <strong>Procedure:</strong> For each of the three replicate columns within a quadrant, the target luminescence (50% or 90% of the NSC value for that replicate) is identified. The two dilution points flanking this target are located, and the corresponding dilution is estimated by linear interpolation between them. The three per-replicate titres are then averaged to produce a single NT50 or NT90 value per quadrant.
+        <div style="font-size: 0.88rem; color: var(--tint-blue-ink, #1565C0); line-height: 1.7; margin-bottom: 8px;">
+          <strong>Procedure:</strong> For each of the three replicate columns within a quadrant, the target luminescence (50% or 90% of the NSC value for that replicate) is identified. Working up from the lowest dilution, the first point whose luminescence rises above the target is located (the first crossing — any later dip back below the target is ignored as noise). The two dilution points flanking this first crossing are used, and the corresponding dilution is estimated by linear interpolation between them. The three per-replicate titres are then averaged to produce a single NT50 or NT90 value per quadrant.
         </div>
-        <div style="font-size: 0.88rem; color: #1565C0; line-height: 1.7; margin-bottom: 8px;">
-          <strong>Boundary handling:</strong> If all measured luminescence values lie below the target threshold (strong neutralisation across the entire range), the titre is reported as ≤ the lowest dilution tested. If all values exceed the threshold (no detectable neutralisation), the titre is reported as ≥ the highest dilution tested.
+        <div style="font-size: 0.88rem; color: var(--tint-blue-ink, #1565C0); line-height: 1.7; margin-bottom: 8px;">
+          <strong>Boundary handling:</strong> If the lowest dilution is already above the target threshold (no detectable neutralisation), the titre is reported as ≤ the lowest dilution tested. If no dilution rises above the threshold (strong neutralisation across the entire range), the titre is reported as ≥ the highest dilution tested. Replicates outside the range are excluded from the average; if no replicate is in range, the average is reported as the boundary that most replicates fell on.
         </div>
-        <div style="font-size: 0.88rem; color: #1565C0; line-height: 1.7;">
+        <div style="font-size: 0.88rem; color: var(--tint-blue-ink, #1565C0); line-height: 1.7;">
           <strong>Output:</strong> NT50 and NT90 titres for each quadrant, reported as triplicate values and averages in the Excel "Data Summary" sheet.
         </div>
       </div>
 
       <!-- Sigmoid Curve Fitting -->
-      <div style="background: #f3e5f5; padding: 1.25rem; border-radius: 8px; border-left: 4px solid #9C27B0; margin-bottom: 1.25rem;">
-        <div style="font-weight: 700; color: #6A1B9A; margin-bottom: 8px; font-size: 1rem;">Sigmoid Curve Fitting</div>
-        <div style="font-size: 0.88rem; color: #6A1B9A; line-height: 1.7; margin-bottom: 8px;">
+      <div style="background: var(--tint-purple-bg, #f3e5f5); padding: 1.25rem; border-radius: 8px; border-left: 4px solid var(--tint-purple-line, #9C27B0); margin-bottom: 1.25rem;">
+        <div style="font-weight: 700; color: var(--tint-purple-ink, #6A1B9A); margin-bottom: 8px; font-size: 1rem;">Sigmoid Curve Fitting</div>
+        <div style="font-size: 0.88rem; color: var(--tint-purple-ink, #6A1B9A); line-height: 1.7; margin-bottom: 8px;">
           <strong>Overview:</strong> Fits a four-parameter logistic (4PL) sigmoid function to percentage neutralisation data, yielding an IC50 value and associated quality metrics for each sample–virus combination.
         </div>
-        <div style="font-size: 0.88rem; color: #6A1B9A; line-height: 1.7; margin-bottom: 8px;">
+        <div style="font-size: 0.88rem; color: var(--tint-purple-ink, #6A1B9A); line-height: 1.7; margin-bottom: 8px;">
           <strong>Normalisation:</strong> Raw luminescence values are first converted to percentage neutralisation using the formula: % Neutralisation = 100 × (1 − <em>x̄</em><sub>dilution</sub> / <em>x̄</em><sub>NSC</sub>), where <em>x̄</em><sub>dilution</sub> is the triplicate mean at a given dilution and <em>x̄</em><sub>NSC</sub> is the no-serum control mean. Dilution factors are transformed to −log₂ scale.
         </div>
-        <div style="font-size: 0.88rem; color: #6A1B9A; line-height: 1.7; margin-bottom: 8px;">
+        <div style="font-size: 0.88rem; color: var(--tint-purple-ink, #6A1B9A); line-height: 1.7; margin-bottom: 8px;">
           <strong>Model fitting:</strong> The sigmoid f(x) = Lower + (Upper − Lower) / (1 + exp(−Slope × (x − IC50))) is fitted using the Levenberg–Marquardt algorithm (<em>minpack.lm</em> R package), with bounded parameter constraints to ensure biologically plausible solutions. Goodness of fit is assessed by pseudo-R². Samples with R² &lt; 0.5 or failed convergence are classified as flat titrations and represented by a horizontal line at the mean neutralisation.
         </div>
-        <div style="font-size: 0.88rem; color: #6A1B9A; line-height: 1.7;">
+        <div style="font-size: 0.88rem; color: var(--tint-purple-ink, #6A1B9A); line-height: 1.7;">
           <strong>Output:</strong> IC50 values (log₂ dilution at 50% neutralisation), reciprocal dilution titres (2<sup>−IC50</sup>), R² statistics, quality flags, and fitted curve plots for each virus. Full methodological detail is provided on the Curve Fitting Results page.
         </div>
       </div>
 
       <!-- Titre Comparison -->
-      <div style="background: #e8f5e9; padding: 1.25rem; border-radius: 8px; border-left: 4px solid #4CAF50; margin-bottom: 0;">
-        <div style="font-weight: 700; color: #2E7D32; margin-bottom: 8px; font-size: 1rem;">Titre Comparison Analysis</div>
-        <div style="font-size: 0.88rem; color: #2E7D32; line-height: 1.7; margin-bottom: 8px;">
+      <div style="background: var(--tint-green-bg, #e8f5e9); padding: 1.25rem; border-radius: 8px; border-left: 4px solid var(--tint-green-line, #4CAF50); margin-bottom: 0;">
+        <div style="font-weight: 700; color: var(--tint-green-ink, #2E7D32); margin-bottom: 8px; font-size: 1rem;">Titre Comparison Analysis</div>
+        <div style="font-size: 0.88rem; color: var(--tint-green-ink, #2E7D32); line-height: 1.7; margin-bottom: 8px;">
           <strong>Overview:</strong> Compares NT50 titres from linear interpolation with IC50-derived titres from sigmoid curve fitting to assess agreement between the two methods.
         </div>
-        <div style="font-size: 0.88rem; color: #2E7D32; line-height: 1.7; margin-bottom: 8px;">
-          <strong>Procedure:</strong> Titre values from both methods are matched by pseudotype and sample identifier. Both sets of titres are log₁₀-transformed, and Pearson's correlation coefficient (<em>r</em>) and R² are computed via linear regression. Percentage disagreement is calculated for each matched pair as |NT50 − IC50 Titre| / NT50 × 100.
+        <div style="font-size: 0.88rem; color: var(--tint-green-ink, #2E7D32); line-height: 1.7; margin-bottom: 8px;">
+          <strong>Procedure:</strong> Titre values from both methods are matched by pseudotype and sample identifier. Both sets of titres are log₁₀-transformed, and Pearson's correlation coefficient (<em>r</em>) and R² are computed via linear regression. The coefficient of variation (CV = SD / mean × 100) is calculated for each matched pair, and pairs with a CV above {{ cv_threshold_pct }}% are classed as disagreements.
         </div>
-        <div style="font-size: 0.88rem; color: #2E7D32; line-height: 1.7;">
-          <strong>Output:</strong> Scatter plot of NT50 vs IC50 titres (with identity line and regression fit), summary statistics (correlation, R², disagreement rate), and a table of the top 5 mismatches ranked by percentage disagreement. Full methodological detail is provided on the Titre Comparison Results page.
+        <div style="font-size: 0.88rem; color: var(--tint-green-ink, #2E7D32); line-height: 1.7;">
+          <strong>Output:</strong> Scatter plot of NT50 vs IC50 titres (with identity line and regression fit), summary statistics (correlation, R², disagreement rate), and a table of mismatches (CV above {{ cv_threshold_pct }}%) ranked by CV. Full methodological detail is provided on the Titre Comparison Results page.
         </div>
       </div>
 
@@ -288,7 +288,7 @@
     </div>
     <div class="card-body" style="padding-bottom: 0.5rem;">
       <p style="color: var(--text-mid, #666); margin-bottom: 1.25rem; font-size: 0.9rem;">
-        Access the <a href="{{ url_for('settings') }}" style="color: #28a745; text-decoration: none; font-weight: 600;">Settings page</a> to configure:
+        Access the <a href="{{ url_for('settings') }}" style="color: var(--status-ok, #28a745); text-decoration: none; font-weight: 600;">Settings page</a> to configure:
       </p>
 
       {% set settings = [
@@ -300,7 +300,7 @@
 
       {% for title, desc in settings %}
       <div class="d-flex gap-3 mb-3" style="padding-bottom: 0.75rem; {% if not loop.last %}border-bottom: 1px solid var(--border, #e9ecef);{% endif %}">
-        <div style="flex-shrink: 0; color: #28a745; margin-top: 2px; font-size: 1rem; font-weight: 700;">▸</div>
+        <div style="flex-shrink: 0; color: var(--status-ok, #28a745); margin-top: 2px; font-size: 1rem; font-weight: 700;">▸</div>
         <div style="flex: 1;">
           <div style="font-weight: 600; color: var(--text-primary, #222); font-size: 0.9rem; margin-bottom: 3px;">{{ title }}</div>
           <div style="font-size: 0.88rem; color: var(--text-mid, #555); line-height: 1.55;">{{ desc | safe }}</div>
@@ -331,13 +331,13 @@
       <div style="
         padding: 1rem;
         margin-bottom: 0.75rem;
-        background: #fff8e1;
-        border: 1px solid #ffeb3b;
-        border-left: 4px solid #ffc107;
+        background: var(--tint-yellow-bg, #fff8e1);
+        border: 1px solid var(--tint-yellow-line, #ffeb3b);
+        border-left: 4px solid var(--tint-amber-line, #ffc107);
         border-radius: 6px;
       ">
-        <div style="font-weight: 600; color: #f57c00; margin-bottom: 6px; font-size: 0.9rem;">{{ title }}</div>
-        <div style="font-size: 0.88rem; color: #e65100; line-height: 1.55;">{{ solution | safe }}</div>
+        <div style="font-weight: 600; color: var(--tint-orange-ink, #f57c00); margin-bottom: 6px; font-size: 0.9rem;">{{ title }}</div>
+        <div style="font-size: 0.88rem; color: var(--tint-orange-ink-2, #e65100); line-height: 1.55;">{{ solution | safe }}</div>
       </div>
       {% endfor %}
 
@@ -354,53 +354,53 @@
         For those interested in the technical implementation:
       </p>
 
-      <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6; margin-bottom: 1rem;">
-        <div style="font-weight: 600; color: #212529; margin-bottom: 8px; font-size: 0.9rem;">Neutralisation Calculation (for sigmoid fitting)</div>
-        <div style="font-size: 0.88rem; color: #555; line-height: 1.6; font-family: 'Courier New', monospace;">
+      <div style="background: var(--bg-subtle, #f8f9fa); padding: 1rem; border-radius: 6px; border: 1px solid var(--line-subtle, #dee2e6); margin-bottom: 1rem;">
+        <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 8px; font-size: 0.9rem;">Neutralisation Calculation (for sigmoid fitting)</div>
+        <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6; font-family: 'Courier New', monospace;">
           % Neutralisation = 100 × (1 − x̄<sub>dilution</sub> / x̄<sub>NSC</sub>)
         </div>
       </div>
 
-      <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6; margin-bottom: 1rem;">
-        <div style="font-weight: 600; color: #212529; margin-bottom: 8px; font-size: 0.9rem;">Sigmoid Function (4-Parameter Logistic)</div>
-        <div style="font-size: 0.88rem; color: #555; line-height: 1.6; font-family: 'Courier New', monospace;">
+      <div style="background: var(--bg-subtle, #f8f9fa); padding: 1rem; border-radius: 6px; border: 1px solid var(--line-subtle, #dee2e6); margin-bottom: 1rem;">
+        <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 8px; font-size: 0.9rem;">Sigmoid Function (4-Parameter Logistic)</div>
+        <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6; font-family: 'Courier New', monospace;">
           f(x) = Lower + (Upper − Lower) / (1 + exp(−Slope × (x − IC50)))
         </div>
       </div>
 
-      <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6; margin-bottom: 1rem;">
-        <div style="font-weight: 600; color: #212529; margin-bottom: 8px; font-size: 0.9rem;">Titre Derivation from IC50</div>
-        <div style="font-size: 0.88rem; color: #555; line-height: 1.6; font-family: 'Courier New', monospace;">
+      <div style="background: var(--bg-subtle, #f8f9fa); padding: 1rem; border-radius: 6px; border: 1px solid var(--line-subtle, #dee2e6); margin-bottom: 1rem;">
+        <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 8px; font-size: 0.9rem;">Titre Derivation from IC50</div>
+        <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6; font-family: 'Courier New', monospace;">
           Titre = 2<sup>−IC50</sup>
         </div>
-        <div style="font-size: 0.85rem; color: #666; margin-top: 6px; font-style: italic;">
+        <div style="font-size: 0.85rem; color: var(--ink-note, #666); margin-top: 6px; font-style: italic;">
           Example: IC50 = −8 (log₂) → Titre = 2⁸ = 256
         </div>
       </div>
 
-      <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6; margin-bottom: 1rem;">
-        <div style="font-weight: 600; color: #212529; margin-bottom: 8px; font-size: 0.9rem;">Dilution to Log₂ Conversion</div>
-        <div style="font-size: 0.88rem; color: #555; line-height: 1.6; font-family: 'Courier New', monospace;">
+      <div style="background: var(--bg-subtle, #f8f9fa); padding: 1rem; border-radius: 6px; border: 1px solid var(--line-subtle, #dee2e6); margin-bottom: 1rem;">
+        <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 8px; font-size: 0.9rem;">Dilution to Log₂ Conversion</div>
+        <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6; font-family: 'Courier New', monospace;">
           DilutionLog2 = −log₂(Dilution Factor)
         </div>
-        <div style="font-size: 0.85rem; color: #666; margin-top: 6px; font-style: italic;">
+        <div style="font-size: 0.85rem; color: var(--ink-note, #666); margin-top: 6px; font-style: italic;">
           Example: Dilution factor of 1/256 → −log₂(1/256) = 8
         </div>
       </div>
 
-      <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6; margin-bottom: 1rem;">
-        <div style="font-weight: 600; color: #212529; margin-bottom: 8px; font-size: 0.9rem;">Goodness of Fit (Pseudo-R²)</div>
-        <div style="font-size: 0.88rem; color: #555; line-height: 1.6; font-family: 'Courier New', monospace;">
+      <div style="background: var(--bg-subtle, #f8f9fa); padding: 1rem; border-radius: 6px; border: 1px solid var(--line-subtle, #dee2e6); margin-bottom: 1rem;">
+        <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 8px; font-size: 0.9rem;">Goodness of Fit (Pseudo-R²)</div>
+        <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6; font-family: 'Courier New', monospace;">
           R² = max(0, 1 − RSS / TSS)
         </div>
-        <div style="font-size: 0.85rem; color: #666; margin-top: 6px; font-style: italic;">
+        <div style="font-size: 0.85rem; color: var(--ink-note, #666); margin-top: 6px; font-style: italic;">
           RSS = residual sum of squares; TSS = total sum of squares about the mean
         </div>
       </div>
 
-      <div style="background: #f8f9fa; padding: 1rem; border-radius: 6px; border: 1px solid #dee2e6; margin-bottom: 0;">
-        <div style="font-weight: 600; color: #212529; margin-bottom: 8px; font-size: 0.9rem;">Software Stack</div>
-        <div style="font-size: 0.88rem; color: #555; line-height: 1.6;">
+      <div style="background: var(--bg-subtle, #f8f9fa); padding: 1rem; border-radius: 6px; border: 1px solid var(--line-subtle, #dee2e6); margin-bottom: 0;">
+        <div style="font-weight: 600; color: var(--ink-strong, #212529); margin-bottom: 8px; font-size: 0.9rem;">Software Stack</div>
+        <div style="font-size: 0.88rem; color: var(--ink-body, #555); line-height: 1.6;">
           <strong>Backend:</strong> Python (Flask), openpyxl<br>
           <strong>Curve fitting:</strong> R (tidyverse, minpack.lm — Levenberg–Marquardt algorithm)<br>
           <strong>Visualisation:</strong> R (ggplot2, cowplot, plotly)<br>

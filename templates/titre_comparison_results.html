@@ -34,10 +34,10 @@
           <div style="font-size: 2.5rem; color: {{ c1 }}; font-weight: 700; line-height: 1;">{{ stats.n_samples }}</div>
           <div style="color: var(--text-mid, #666); font-size: 0.85rem; font-weight: 600; margin-top: 0.5rem;">Matched Samples</div>
           {% if stats.n_excluded_poor_fit is defined and stats.n_excluded_poor_fit|int > 0 %}
-          <div style="color: #c0392b; font-size: 0.75rem; font-weight: 600; margin-top: 0.25rem;">{{ stats.n_excluded_poor_fit|int }} excluded (poor fit)</div>
+          <div style="color: var(--status-bad-deep, #c0392b); font-size: 0.75rem; font-weight: 600; margin-top: 0.25rem;">{{ stats.n_excluded_poor_fit|int }} excluded (poor fit)</div>
           {% endif %}
           {% if stats.n_excluded_lod is defined and stats.n_excluded_lod|int > 0 %}
-          <div style="color: #c0392b; font-size: 0.75rem; font-weight: 600; margin-top: 0.1rem;">{{ stats.n_excluded_lod|int }} excluded (LOD)</div>
+          <div style="color: var(--status-bad-deep, #c0392b); font-size: 0.75rem; font-weight: 600; margin-top: 0.1rem;">{{ stats.n_excluded_lod|int }} excluded (LOD)</div>
           {% endif %}
         </div>
         <div class="col-md-3 text-center">
@@ -46,11 +46,11 @@
           <div style="font-size: 0.75rem; margin-top: 0.25rem;">
             {% set r_abs = stats.correlation|float|abs %}
             {% if r_abs >= 0.7 %}
-              <span style="color: #28a745; font-weight: 600;">Strong association</span>
+              <span style="color: var(--status-ok, #28a745); font-weight: 600;">Strong association</span>
             {% elif r_abs >= 0.4 %}
-              <span style="color: #f39c12; font-weight: 600;">Moderate association</span>
+              <span style="color: var(--status-warn, #f39c12); font-weight: 600;">Moderate association</span>
             {% else %}
-              <span style="color: #e74c3c; font-weight: 600;">Weak association</span>
+              <span style="color: var(--status-bad, #e74c3c); font-weight: 600;">Weak association</span>
             {% endif %}
             <span style="color: var(--text-dim, #aaa); display: block; font-size: 0.7rem; margin-top: 2px;">
               {% if r_abs >= 0.7 %}|r| ≥ 0.7{% elif r_abs >= 0.4 %}0.4 ≤ |r| &lt; 0.7{% else %}|r| &lt; 0.4{% endif %}
@@ -63,13 +63,13 @@
           <div style="font-size: 0.75rem; margin-top: 0.25rem;">
             {% set r2 = stats.r_squared|float %}
             {% if r2 >= 0.75 %}
-              <span style="color: #28a745; font-weight: 600;">Substantial</span>
+              <span style="color: var(--status-ok, #28a745); font-weight: 600;">Substantial</span>
             {% elif r2 >= 0.50 %}
-              <span style="color: #3498db; font-weight: 600;">Moderate</span>
+              <span style="color: var(--status-info, #3498db); font-weight: 600;">Moderate</span>
             {% elif r2 >= 0.25 %}
-              <span style="color: #f39c12; font-weight: 600;">Weak</span>
+              <span style="color: var(--status-warn, #f39c12); font-weight: 600;">Weak</span>
             {% else %}
-              <span style="color: #e74c3c; font-weight: 600;">Negligible</span>
+              <span style="color: var(--status-bad, #e74c3c); font-weight: 600;">Negligible</span>
             {% endif %}
             <span style="color: var(--text-dim, #aaa); display: block; font-size: 0.7rem; margin-top: 2px;">
               {% if r2 >= 0.75 %}R² ≥ 0.75{% elif r2 >= 0.50 %}0.50 ≤ R² &lt; 0.75{% elif r2 >= 0.25 %}0.25 ≤ R² &lt; 0.50{% else %}R² &lt; 0.25{% endif %}
@@ -82,12 +82,12 @@
             {{ "%.1f"|format(pct) }}%
           </div>
           <div style="color: var(--text-mid, #666); font-size: 0.85rem; font-weight: 600; margin-top: 0.5rem;">Disagreements</div>
-          <div style="color: var(--text-dim, #888); font-size: 0.75rem; margin-top: 0.25rem;">&gt;2-fold difference</div>
+          <div style="color: var(--text-dim, #888); font-size: 0.75rem; margin-top: 0.25rem;">CV &gt;{{ cv_threshold_pct }}%</div>
         </div>
       </div>
     </div>
     <div class="card-footer d-flex align-items-center justify-content-between flex-wrap gap-2" style="padding: 0.65rem 1.25rem;">
-      <span style="font-size: 0.82rem; color: var(--text-dim, #888);">NT50, IC50 titres, log₂ fold differences and quality flags for all matched samples.</span>
+      <span style="font-size: 0.82rem; color: var(--text-dim, #888);">NT50, IC50 titres, CV (%) and quality flags for all matched samples.</span>
       <a href="{{ url_for('download_comparison', comparison_id=comparison_id, filename='merged_titres.csv') }}"
          class="btn btn-success btn-sm">
         ↓ Merged Titres (CSV)
@@ -132,7 +132,7 @@
   <div class="card mb-4">
     <div class="card-header d-flex align-items-center gap-2">
       <span style="font-weight: 600;">Mismatches</span>
-      <span style="font-size: 0.75rem; color: var(--text-dim, #888); margin-left: 0.25rem;">(|log₂ fold diff| ≥ 2, sorted by magnitude)</span>
+      <span style="font-size: 0.75rem; color: var(--text-dim, #888); margin-left: 0.25rem;">(CV &gt;{{ cv_threshold_pct }}%, sorted by CV)</span>
     </div>
     <div class="card-body" style="padding: 0;">
       <div style="max-height: 360px; overflow-y: auto;">
@@ -143,7 +143,7 @@
               <th>Virus</th>
               <th class="text-end">NT50</th>
               <th class="text-end">IC50 Titre</th>
-              <th class="text-end" style="padding-right: 1rem;">Log₂ Fold Diff</th>
+              <th class="text-end" style="padding-right: 1rem;">CV (%)</th>
               <th style="padding-right: 1rem;">Quality</th>
             </tr>
           </thead>
@@ -155,9 +155,9 @@
               <td class="text-end">{{ "%.1f"|format(mismatch.NT50|float) }}</td>
               <td class="text-end">{{ "%.1f"|format(mismatch.IC50_Titre|float) }}</td>
               <td class="text-end" style="padding-right: 1rem;">
-                {% set abs_lfd = mismatch.Log2_Fold_Difference|float|abs %}
-                <span class="badge" style="background: {{ '#c0392b' if abs_lfd >= 3 else '#e74c3c' }};">
-                  {{ "%+.2f"|format(mismatch.Log2_Fold_Difference|float) }}
+                {% set cv = mismatch.CV_Percent|float %}
+                <span class="badge" style="background: {{ '#c0392b' if cv >= 2 * cv_threshold_pct|float else '#e74c3c' }};">
+                  {{ "%.1f"|format(cv) }}
                 </span>
               </td>
               <td style="padding-right: 1rem;">
@@ -216,12 +216,12 @@
         3. Disagreement Classification
       </h6>
       <p style="margin-bottom: 0.75rem;">
-        The log₂ fold difference between the two methods was calculated for each sample as:
+        The coefficient of variation (CV) between the two methods was calculated for each sample as:
       </p>
       <div style="
         background: var(--bg-raised, #f8f9fa);
         border: 1px solid var(--border, #dee2e6);
-        border-left: 4px solid #28a745;
+        border-left: 4px solid var(--status-ok, #28a745);
         border-radius: 4px;
         padding: 0.85rem 1.25rem;
         margin-bottom: 1.25rem;
@@ -230,16 +230,16 @@
         text-align: center;
         letter-spacing: 0.2px;
       ">
-        Log₂ Fold Difference = log₂(NT50 / IC50 Titre)
+        CV (%) = SD(NT50, IC50 Titre) / Mean(NT50, IC50 Titre) × 100
       </div>
       <p style="margin-bottom: 0.75rem;">
-        A log₂ fold difference of 0 indicates perfect agreement. Positive values indicate that linear interpolation gave a higher titre, while negative values indicate that curve fitting produced a higher titre. Samples with an absolute log₂ fold difference greater than 1, by the default setting, (i.e. a greater than 2-fold difference) were flagged for review.
+        SD is the sample standard deviation of the two titres. A CV of 0% indicates perfect agreement, and the CV increases as the two methods diverge. Samples with a CV greater than {{ cv_threshold_pct }}% were classified as disagreements and flagged for review.
       </p>
       <p style="margin-bottom: 0.75rem;">
         Common causes of disagreement include incomplete or atypical curves, flat titrations where the sigmoid fit is poorly constrained, or edge cases where the neutralisation threshold falls outside the measured dilution range.
       </p>
       <p style="margin-bottom: 0;">
-        All samples with an absolute log₂ fold difference ≥ 2 (i.e. a ≥ 4-fold difference) are reported in the Mismatches table, sorted by magnitude. All data is available for download from the "Download Data Files" section above for further review and analysis.
+        All samples with a CV greater than {{ cv_threshold_pct }}% are reported in the Mismatches table, sorted by CV. All data is available for download from the "Download Data Files" section above for further review and analysis.
       </p>
 
     </div>
