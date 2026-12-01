@@ -104,8 +104,10 @@
         <span style="font-weight: 600;">Correlation Plot</span>
       </div>
       <div class="d-flex align-items-center gap-2" onclick="event.stopPropagation();">
-        <a href="{{ url_for('download_comparison', comparison_id=comparison_id, filename='titre_comparison_interactive.html') }}"
-           class="graph-dl-btn" download="titre_comparison_interactive.html">↓ HTML</a>
+        {# Built from the HTML embedded in this page, so it still works after a server restart #}
+        <a href="{{ url_for('download_comparison', comparison_id=comparison_id, filename='titre_comparison_interactive.html', download=1) }}"
+           class="graph-dl-btn" download="{{ interactive_download_name or 'titre_comparison_interactive.html' }}"
+           {% if interactive_html %}onclick="return downloadInteractivePlot(event);"{% endif %}>↓ HTML</a>
         <a href="{{ url_for('download_comparison', comparison_id=comparison_id, filename='titre_comparison.png') }}"
            class="graph-dl-btn" download="titre_comparison.png">↓ PNG</a>
         <button type="button" class="graph-dl-btn" onclick="reloadComparisonPlot()" title="Reload plot">↺ Refresh</button>
@@ -115,7 +117,7 @@
       <div style="border-bottom: 1px solid var(--border, #dee2e6); overflow: hidden;">
         <iframe
           id="comparisonPlotFrame"
-          src="{{ url_for('download_comparison', comparison_id=comparison_id, filename='titre_comparison_interactive.html') }}"
+          {% if interactive_html %}srcdoc="{{ interactive_html }}"{% else %}src="{{ url_for('download_comparison', comparison_id=comparison_id, filename='titre_comparison_interactive.html') }}"{% endif %}
           style="width: 100%; height: 650px; border: none; display: block;"
           title="Interactive Titre Comparison Plot">
         </iframe>
@@ -301,8 +303,31 @@ function toggleCard(id) {
 function reloadComparisonPlot() {
   var frame = document.getElementById('comparisonPlotFrame');
   if (!frame) return;
+  if (frame.hasAttribute('srcdoc')) {
+    frame.srcdoc = frame.getAttribute('srcdoc');   // re-render the embedded plot
+    return;
+  }
   var base = frame.src.split('?')[0];
   frame.src = base + '?t=' + Date.now();
+}
+
+// Save the interactive plot from the copy embedded in this page (no server
+// round-trip, so it works even if the server has restarted since page load).
+function downloadInteractivePlot(e) {
+  var frame = document.getElementById('comparisonPlotFrame');
+  var html  = frame && frame.getAttribute('srcdoc');
+  if (!html) return true;                          // fall back to the server link
+  e.preventDefault();
+  var link = e.currentTarget;
+  var url  = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = link.getAttribute('download') || 'titre_comparison_interactive.html';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+  return false;
 }
 
 sessionStorage.setItem('last_comparison_id', '{{ comparison_id }}');

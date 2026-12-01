@@ -133,7 +133,6 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
 
   <div class="mb-4">
     <h2 class="text-success mb-1" style="font-size: 1.75rem;">Fixed Assay</h2>
-    <div class="fx-hint">Fixed-dilution neutralisation — fills the Fixed Dilution Results template, one sheet per plate, plus a Summary sheet.</div>
   </div>
 
   <!-- ── 1. Assay setup (run details, plates/pseudotypes, controls) ─────── -->
@@ -179,7 +178,7 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
       <div class="fx-section">
         <div class="fx-section-title">Controls</div>
         <div class="fx-hint mb-2">
-          Placed first on every plate (duplicate pairs, down column 1–2 then 3–4…) and left out of the Summary sheet
+          First on every plate (duplicate pairs, down column 1–2 then 3–4 etc.)
         </div>
         <div class="d-flex gap-3 flex-wrap align-items-end">
           <div>
@@ -224,7 +223,7 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
            aria-label="Click or drag CSV file here">
         <div id="csvDropText">
           <div style="font-weight: 600;">Click or drag a CSV here</div>
-          <div class="fx-hint">Standard or Data Only — the format and number of plates are detected automatically</div>
+          <div class="fx-hint">The format (standard or data only) and number of plates are automatically detected</div>
         </div>
       </div>
       <div class="fx-detect" id="detectInfo" style="display: none;"></div>
@@ -239,8 +238,8 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
       <div id="mapDropzone" class="upload-dropzone" tabindex="0" role="button"
            aria-label="Click or drag plate map CSV here">
         <div id="mapDropText">
-          <div style="font-weight: 600;">Click or drag a plate map CSV here</div>
-          <div class="fx-hint">From Plate Mapper → Download Plate Map. The first layout fills Plate 1, the second Plate 2, and so on.</div>
+          <div style="font-weight: 600;">Browse or drag a plate map CSV here</div>
+          <div class="fx-hint">From Plate Mapper → Download Plate Map. Layouts are applied sequentially.</div>
         </div>
       </div>
       <div class="fx-detect" id="mapDetectInfo" style="display: none;"></div>
@@ -254,7 +253,7 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
       <div class="d-flex gap-3 flex-wrap align-items-start">
         <div style="flex: 1; min-width: 260px;">
           <textarea class="form-control" id="sampleList" rows="5"
-                    placeholder="Paste sample IDs, one per line (or comma / tab separated)"
+                    placeholder="Paste sample IDs. Comma-separate IDs."
                     style="font-family: 'Courier New', monospace; font-size: 0.8rem;"></textarea>
           <div class="fx-hint mt-1" id="sampleListCount">0 samples</div>
         </div>
@@ -263,7 +262,7 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
           <select class="form-select form-select-sm mb-2" id="fillStartPlate" style="width: 140px;"></select>
           <button class="btn btn-outline-success btn-sm" onclick="fillFromList()">Fill layouts</button>
           <div class="fx-hint mt-2" style="max-width: 300px;">
-            Each ID goes into a duplicate pair (e.g. A1+A2), filling down the columns after the controls.
+            Each ID goes into a duplicate pair, filling down the columns after the controls.
             <span id="perPlateHint"></span> Extra samples overflow onto the next plate.
           </div>
         </div>

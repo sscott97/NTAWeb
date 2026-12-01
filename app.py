@@ -1133,6 +1133,21 @@ def curve_fitting_results(fitting_id):
     )
 
 
+def _interactive_plot_context(comparison_info):
+    """Embed the interactive comparison plot in the results page itself.
+
+    The page shows it via iframe srcdoc and downloads it from a client-side
+    Blob, so neither depends on the comparison still being in server memory
+    (a restart wipes in_memory_files, which used to break the download link
+    on any results page that was already open).
+    """
+    raw = comparison_info.get("data", {}).get("titre_comparison_interactive.html")
+    return {
+        "interactive_html": raw.decode("utf-8") if raw else None,
+        "interactive_download_name": _timestamped_name("titre_comparison_interactive.html"),
+    }
+
+
 @app.route("/compare_titres_page/<file_id>")
 def compare_titres_page(file_id):
     """
@@ -1161,6 +1176,7 @@ def compare_titres_page(file_id):
             has_plot=cached["has_plot"],
             settings=load_settings(),
             processing_time=None,
+            **_interactive_plot_context(cached),
         )
 
     # Delegate to the existing compare logic
@@ -1171,12 +1187,26 @@ def compare_titres_page(file_id):
 # download / utility routes
 # ════════════════════════════════════════════════════════════════
 
+def _download_unavailable(message):
+    """Error response for a download route.
+
+    Download links carry the `download` attribute (and the comparison plot is
+    shown in an iframe), so redirecting to the index page made the browser
+    save the index page under the requested filename (or nest it in the
+    iframe). A plain 404 instead makes the browser report the download as
+    failed. Results live in memory only, so a server restart or eviction
+    invalidates every link on pages that were already open.
+    """
+    return (f"{message} Results are held in memory only and are lost when the "
+            "server restarts - please re-run the analysis from the home page.",
+            404, {"Content-Type": "text/plain; charset=utf-8"})
+
+
 @app.route("/download_memory/<file_id>")
 def download_memory(file_id):
     file_info = in_memory_files.get(file_id)
     if not file_info:
-        flash("File not found in memory.", "danger")
-        return redirect(url_for("index"))
+        return _download_unavailable("File not found in memory.")
 
     # Wait (max 120s) for the background R thread to finish embedding plots.
     # The thread signals the event the moment it is done, so there is no polling.
@@ -1656,17 +1686,14 @@ def _timestamped_name(filename, skip_if_dated=False):
 @app.route("/download_sigmoid/<fitting_id>/<filename>")
 def download_sigmoid(fitting_id, filename):
     if fitting_id not in in_memory_files:
-        flash("Fitting results not found.", "danger")
-        return redirect(url_for("index"))
+        return _download_unavailable("Curve fitting results not found.")
 
     file_info = in_memory_files[fitting_id]
     if file_info.get("type") != "sigmoid_results":
-        flash("Invalid file type.", "danger")
-        return redirect(url_for("index"))
+        return _download_unavailable("Invalid file type.")
 
     if filename not in file_info["data"]:
-        flash("File not found.", "danger")
-        return redirect(url_for("index"))
+        return _download_unavailable("File not found.")
 
     file_bytes = BytesIO(file_info["data"][filename])
     file_bytes.seek(0)
@@ -1905,6 +1932,7 @@ def _run_comparison(excel_file_id, fitting_id):
             has_plot=has_plot,
             settings=load_settings(),
             processing_time=_proc_elapsed,
+            **_interactive_plot_context(in_memory_files[comparison_id]),
         )
 
     except subprocess.TimeoutExpired:
@@ -1925,17 +1953,14 @@ def _run_comparison(excel_file_id, fitting_id):
 @app.route("/download_comparison/<comparison_id>/<filename>")
 def download_comparison(comparison_id, filename):
     if comparison_id not in in_memory_files:
-        flash("Comparison results not found.", "danger")
-        return redirect(url_for("index"))
+        return _download_unavailable("Comparison results not found.")
     
     file_info = in_memory_files[comparison_id]
     if file_info.get("type") != "comparison_results":
-        flash("Invalid file type.", "danger")
-        return redirect(url_for("index"))
+        return _download_unavailable("Invalid file type.")
     
     if filename not in file_info["data"]:
-        flash("File not found.", "danger")
-        return redirect(url_for("index"))
+        return _download_unavailable("File not found.")
     
     file_bytes = BytesIO(file_info["data"][filename])
     file_bytes.seek(0)

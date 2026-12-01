@@ -118,6 +118,53 @@ try {
 }
 
 /* ═══════════════════════════════════════════════════
+   Navbar layout — back button | centred links | theme toggle
+   Overlap is impossible by construction: every column is at least as wide
+   as its content (minmax(max-content, …)), and nothing is absolutely
+   positioned, so a long back label ("← Data Analysis") can only push the
+   links, never sit on top of them.
+   The side columns share leftover space equally (1fr each) so the links
+   stay centred whenever there is room.
+   Always one row: the navbar is allowed wider than the 820px page content
+   (styles.css caps .container), giving the back button room in the margin,
+   and spacing tightens on narrower windows instead of wrapping.
+   (.navbar > .container.nta-nav beats Bootstrap's .navbar > .container flex.)
+   ═══════════════════════════════════════════════════ */
+.navbar > .container.nta-nav {
+  max-width: 1140px;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  grid-template-areas: "left centre right";
+  align-items: center;
+  column-gap: 1rem;
+  row-gap: 0.4rem;
+}
+.nta-nav__left   { grid-area: left;  justify-self: start; }
+.nta-nav__right  { grid-area: right; justify-self: end; }
+.nta-nav__left > *, .nta-nav__right > * { white-space: nowrap; }
+.nta-nav__centre {
+  grid-area: centre;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;        /* one row, always */
+  column-gap: 1.75rem;
+}
+.nta-nav__centre > a { white-space: nowrap; }
+
+/* Narrower windows: tighten spacing so everything stays on the one row */
+@media (max-width: 991.98px) {
+  .navbar > .container.nta-nav { column-gap: 0.75rem; }
+  .nta-nav__centre { column-gap: 0.75rem; }
+  .nta-nav__centre .nav-link { padding: 0.35rem 0.5rem !important; }
+}
+@media (max-width: 767.98px) {
+  .nta-nav__centre { column-gap: 0.25rem; }
+  .nta-nav__centre .nav-link { padding: 0.3rem 0.35rem !important; }
+  .nav-back-btn { padding: 0.3rem 0.5rem; letter-spacing: 0; }
+}
+
+/* ═══════════════════════════════════════════════════
    Nav theme toggle (lightbulb) — mirrors the back button
    ═══════════════════════════════════════════════════ */
 .nav-theme-btn {
@@ -263,21 +310,21 @@ try {
 </head>
 <body>
 <nav class="navbar navbar-expand-lg border-bottom">
-<div class="container" style="position: relative; display: flex; align-items: center; justify-content: center;">
-  <!-- Back button: pinned to the left edge -->
-  <div style="position: absolute; left: 0;">
+<div class="container nta-nav">
+  <!-- Back button: left column (takes real space, so it can never overlap the links) -->
+  <div class="nta-nav__left">
     {% block nav_left %}{% endblock %}
   </div>
   <!-- Five evenly-spaced centre items -->
-  <div class="d-flex align-items-center" style="gap: 1.75rem;">
+  <div class="nta-nav__centre">
     <a class="nav-link" href="{{ url_for('plate_mapper') }}" style="color: #388bfd;">Plate Mapper</a>
-    <a class="nav-link" href="{{ url_for('elisa_index') }}" style="color: #e88c30;">ELISA<sup style="font-size: 0.6em; font-weight: 700; background: #3b82f6; color: #fff; border-radius: 3px; padding: 1px 4px; margin-left: 2px; letter-spacing: 0.04em; vertical-align: super;">WIP</sup></a>
+    <a class="nav-link" href="{{ url_for('elisa_index') }}" style="color: #e88c30;">ELISA</a>
     <a class="navbar-brand fw-bold text-success" href="{{ url_for('index') }}" style="margin: 0;" id="navBrand" onclick="if(window.location.pathname==='/'||window.location.pathname===''){event.preventDefault();location.reload();}">NTA Web App</a>
     <a class="nav-link" href="{{ url_for('fixed_index') }}" style="color: #a371f7;">Fixed Assay</a>
     <a class="nav-link" href="{{ url_for('settings') }}">Settings</a>
   </div>
-  <!-- Light / dark toggle: pinned to the right edge -->
-  <div style="position: absolute; right: 0;">
+  <!-- Light / dark toggle: right column -->
+  <div class="nta-nav__right">
     <button type="button" class="nav-theme-btn" id="navThemeToggle"
             onclick="ntaTheme.set(ntaTheme.isDark() ? 'green' : ntaTheme.DARK)">
       <svg class="bulb-on" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">

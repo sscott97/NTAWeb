@@ -1,5 +1,5 @@
 {
-    "timestamp_in_filename": false,
+    "timestamp_in_filename": true,
     "presets": {
         "Default": {
             "Q1": "#ff7e79",

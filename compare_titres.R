@@ -516,7 +516,7 @@ if (nrow(merged_data) > 0) {
     <script src="https://cdn.plot.ly/plotly-2.27.0.min.js" charset="utf-8"></script>
 </head>
 <body>
-    <div id="plot" style="width:100%%%%;height:600px;"></div>
+    <div id="plot" style="width:100%%;height:600px;"></div>
     <script>
         var plotData = %s;
         Plotly.newPlot("plot", plotData.data, plotData.layout, plotData.config);
