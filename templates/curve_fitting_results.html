@@ -364,10 +364,22 @@ function renderQualityPills() {
 // ── Graph generation ────────────────────────────────────────
 var _sigmoidFirstLoad = true;
 var _sigmoidFetchStart = 0;
+var _sigmoidUrls = {};   // quality mode → object URL, so re-selecting a filter is instant
+
+function _showSigmoid(url) {
+  var area  = document.getElementById('sigmoidGraphArea');
+  var dlBtn = document.getElementById('downloadSigmoidBtn');
+  area.style.cssText = 'min-height:520px;max-height:70vh;background:var(--bg-inset,#f5f0e4);border-bottom:1px solid var(--border,#dee2e6);overflow:auto;display:block;';
+  area.innerHTML = '<img src="' + url + '" style="min-width:900px;width:100%;height:auto;display:block;" />';
+  dlBtn.href = url;
+  dlBtn.style.display = 'inline-flex';
+}
 
 function generateSigmoidGraph() {
   var area  = document.getElementById('sigmoidGraphArea');
   var dlBtn = document.getElementById('downloadSigmoidBtn');
+  var mode  = qualityMode;
+  if (_sigmoidUrls[mode]) { _showSigmoid(_sigmoidUrls[mode]); return; }
   dlBtn.style.display = 'none';
 
   if (_sigmoidFirstLoad) _sigmoidFetchStart = Date.now();
@@ -389,10 +401,8 @@ function generateSigmoidGraph() {
     })
     .then(function(blob) {
       var url = URL.createObjectURL(blob);
-      area.style.cssText = 'min-height:520px;max-height:70vh;background:var(--bg-inset,#f5f0e4);border-bottom:1px solid var(--border,#dee2e6);overflow:auto;display:block;';
-      area.innerHTML = '<img src="' + url + '" style="min-width:900px;width:100%;height:auto;display:block;" />';
-      dlBtn.href = url;
-      dlBtn.style.display = 'inline-flex';
+      _sigmoidUrls[mode] = url;
+      if (qualityMode === mode) _showSigmoid(url);   // ignore if the user has switched filter since
       if (_sigmoidFirstLoad && _sigmoidFetchStart > 0) {
         var elapsed = ((Date.now() - _sigmoidFetchStart) / 1000).toFixed(1);
         ntaToast('Sigmoid graph generated in <strong>' + elapsed + 's</strong>', 'info', {duration: 5000});

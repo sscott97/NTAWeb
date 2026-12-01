@@ -66,8 +66,15 @@
       <hr>
 
       <div class="mb-4">
-        <div class="pm-section-label">Sample ID Settings</div>
-        <div class="row g-3">
+        <div class="pm-section-label d-flex align-items-center gap-3">
+          <span>Sample ID Settings</span>
+          <div class="form-check form-switch pm-custom-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="s_custom_enabled" onchange="customToggle()">
+            <label class="form-check-label" for="s_custom_enabled">Custom</label>
+          </div>
+        </div>
+        <div id="customEditor" style="display:none;"></div>
+        <div id="standardFields" class="row g-3">
           <div class="col-6 col-md-3">
             <label class="form-label" style="font-size:0.85rem;">Prefix</label>
             <input type="text" class="form-control form-control-sm" name="prefix">
@@ -136,10 +143,45 @@
   color: var(--text-dim, #888);
   margin-bottom: 0.6rem;
 }
+.pm-custom-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0;
+}
+.pm-custom-switch .form-check-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8rem;
+}
 </style>
 
+<script src="{{ url_for('static', filename='pm_custom_format.js') }}"></script>
 <script>
 var API = '/plate_mapper/api/presets';
+
+// ── Custom Sample ID formats ──────────────────────────────────
+var customCfg = pmCfDefault();
+var customEditor = null;
+
+function applyCustomUI() {
+    var on = !!customCfg.enabled;
+    document.getElementById('s_custom_enabled').checked = on;
+    document.getElementById('customEditor').style.display = on ? '' : 'none';
+    document.getElementById('standardFields').style.display = on ? 'none' : '';
+}
+
+function customToggle() {
+    customCfg.enabled = document.getElementById('s_custom_enabled').checked;
+    applyCustomUI();
+}
+
+function setCustomCfg(cfg) {
+    customCfg = pmCfNormalize(cfg);
+    if (customEditor) customEditor.setConfig(customCfg);
+    else customEditor = pmCfMountEditor(document.getElementById('customEditor'), customCfg, null);
+    applyCustomUI();
+}
 
 function showStatus(msg, ms) {
     var el = document.getElementById('statusMsg');
@@ -164,7 +206,8 @@ function getAllSettings() {
         pad_char:       v('pad_char'),
         replicate_count:v('replicate_count'),
         layout_mode:    v('layout_mode'),
-        plate_count:    v('plate_count')
+        plate_count:    v('plate_count'),
+        custom_format:  pmCfNormalize(customCfg)
     };
 }
 
@@ -184,6 +227,7 @@ function setAllSettings(s) {
     set('replicate_count', s.replicate_count);
     var lm = document.querySelector('[name="layout_mode"]'); if(lm) lm.value = s.layout_mode || 'vertical';
     set('plate_count',   s.plate_count);
+    setCustomCfg(s.custom_format);   // missing on older presets → Custom off
 }
 
 async function refreshSelector(selectName) {
@@ -262,6 +306,7 @@ async function deletePreset() {
 }
 
 window.addEventListener('DOMContentLoaded', async function() {
+    setCustomCfg(null);
     var presets = await refreshSelector();
     // If a preset was last selected, load it into the form
     var last = localStorage.getItem('pmSelectedPreset');

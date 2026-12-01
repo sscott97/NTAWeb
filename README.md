@@ -109,7 +109,7 @@ Navigate to **Settings** (top-right) to configure:
 |---|---|
 | Active template | Which Excel template is used for processing |
 | Include timestamp in filename | Appends `_YYYYMMDD_HHMMSS` to output filenames |
-| Flag triplicate errors | Adds an Errors sheet listing replicates (raw luminescence, NT50, NT90) with a coefficient of variation above 15% |
+| Flag triplicate errors | Adds an Errors sheet listing replicates (raw luminescence, NT50, NT90) with a coefficient of variation above 50% |
 | Default CSV mode | Standard or Data Only — pre-selects on the home page |
 | Default pseudotype count | Pre-selects the pseudotype pill on the home page |
 | Sigmoid R² threshold | Fits below this R² are marked "Unstable" |
@@ -127,7 +127,6 @@ process_data.R                # Graph generation (per-plate NT50 plots + summary
 fit_sigmoids.R                # Four-parameter logistic curve fitting
 plot_sigmoids.R               # Sigmoid curve graph generation
 compare_titres.R              # NT50 vs IC50 titre comparison plots
-boxplot_NT50.R                # Boxplot generation for linear results
 
 excel_templates/              # Built-in and user-uploaded Excel templates
 templates/                    # Jinja2 HTML templates

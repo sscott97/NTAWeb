@@ -271,10 +271,10 @@
           <strong>Overview:</strong> Compares NT50 titres from linear interpolation with IC50-derived titres from sigmoid curve fitting to assess agreement between the two methods.
         </div>
         <div style="font-size: 0.88rem; color: var(--tint-green-ink, #2E7D32); line-height: 1.7; margin-bottom: 8px;">
-          <strong>Procedure:</strong> Titre values from both methods are matched by pseudotype and sample identifier. Both sets of titres are log₁₀-transformed, and Pearson's correlation coefficient (<em>r</em>) and R² are computed via linear regression. The coefficient of variation (CV = SD / mean × 100) is calculated for each matched pair, and pairs with a CV above {{ cv_threshold_pct }}% are classed as disagreements.
+          <strong>Procedure:</strong> Titre values from both methods are matched by pseudotype and sample identifier. Both sets of titres are log₁₀-transformed, and Pearson's correlation coefficient (<em>r</em>) and R² are computed via linear regression. The coefficient of variation (CV = SD / mean × 100) is calculated for each matched pair, and pairs with a CV above {{ comparison_cv_threshold_pct }}% are classed as disagreements.
         </div>
         <div style="font-size: 0.88rem; color: var(--tint-green-ink, #2E7D32); line-height: 1.7;">
-          <strong>Output:</strong> Scatter plot of NT50 vs IC50 titres (with identity line and regression fit), summary statistics (correlation, R², disagreement rate), and a table of mismatches (CV above {{ cv_threshold_pct }}%) ranked by CV. Full methodological detail is provided on the Titre Comparison Results page.
+          <strong>Output:</strong> Scatter plot of NT50 vs IC50 titres (with identity line and regression fit), summary statistics (correlation, R², disagreement rate), and a table of mismatches (CV above {{ comparison_cv_threshold_pct }}%) ranked by CV. Full methodological detail is provided on the Titre Comparison Results page.
         </div>
       </div>
 

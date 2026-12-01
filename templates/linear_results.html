@@ -569,45 +569,89 @@ function switchGraphView(view) {
 }
 
 function refreshCurrentGraph() {
+  // Explicit refresh: always re-fetch from the server (bypasses the image cache)
   if (currentGraphView === 'summary') {
-    loadCachedGraph();
+    loadCachedGraph(true);
   } else {
-    loadPlatePlot(currentGraphView);
+    loadPlatePlot(currentGraphView, true);
   }
 }
 
-function loadPlatePlot(plateName) {
+/* ═══════════════════════════════════════════════════════
+   GRAPH IMAGES
+   One poller (pollDownloadReady, below) tracks when the background R job has
+   finished; graph loads wait on it instead of polling the server themselves,
+   so an image appears as soon as it exists. Each view's image is downloaded
+   once and kept as an object URL, so switching views is instant; a URL is
+   revoked when its view gets a newer image.
+   ═══════════════════════════════════════════════════════ */
+var plotsState   = 'pending';   // 'pending' | 'ready' | 'missing'
+var _plotWaiters = [];
+var _graphUrls   = {};          // view ('summary' or plate name) → object URL
+
+function whenPlotsSettled(fn) {
+  if (plotsState === 'pending') _plotWaiters.push(fn);
+  else fn();
+}
+function _settlePlots(state) {
+  plotsState = state;
+  var waiters = _plotWaiters;
+  _plotWaiters = [];
+  waiters.forEach(function(fn) { fn(); });
+}
+
+function _graphSpinner(text) {
+  var area = document.getElementById('graphDisplayArea');
+  area.innerHTML = '<div style="padding:2rem;"><div class="spinner-border spinner-border-sm text-success" role="status"></div><span style="font-size:0.82rem;color:var(--text-dim);margin-left:0.5rem;">' + text + '</span></div>';
+  area.style.display = 'flex';
+  document.getElementById('downloadGraphBtn').style.display = 'none';
+}
+function _graphMessage(text) {
+  var area = document.getElementById('graphDisplayArea');
+  area.innerHTML = '<div style="padding:1.5rem;color:var(--text-dim);font-size:0.82rem;">' + text + '</div>';
+  area.style.display = 'flex';
+}
+function _storeGraphUrl(view, blob) {
+  var url = URL.createObjectURL(blob);
+  if (_graphUrls[view]) URL.revokeObjectURL(_graphUrls[view]);
+  _graphUrls[view] = url;
+  return url;
+}
+function _showGraph(view, url) {
   var area  = document.getElementById('graphDisplayArea');
   var dlBtn = document.getElementById('downloadGraphBtn');
-  area.innerHTML = '<div style="padding:2rem;"><div class="spinner-border spinner-border-sm text-success" role="status"></div><span style="font-size:0.82rem;color:var(--text-dim);margin-left:0.5rem;">Loading ' + plateName + '…</span></div>';
-  area.style.display = 'flex';
-  dlBtn.style.display = 'none';
+  var alt   = view === 'summary' ? 'Summary Graph' : view + ' graph';
+  area.innerHTML = '<img src="' + url + '" style="max-width:100%;display:block;" alt="' + alt + '">';
+  area.style.display = 'block';
+  dlBtn.href = url;
+  dlBtn.download = view === 'summary'
+    ? '{{ filename }}'.replace('.xlsx', '.png')
+    : '{{ filename }}'.replace('.xlsx', '_' + view + '.png');
+  dlBtn.style.display = 'inline-flex';
+}
 
-  function _poll(retries) {
+function loadPlatePlot(plateName, force) {
+  if (!force && _graphUrls[plateName]) { _showGraph(plateName, _graphUrls[plateName]); return; }
+  _graphSpinner('Loading ' + plateName + '…');
+
+  whenPlotsSettled(function() {
+    if (plotsState === 'missing') { _graphMessage(plateName + ' graph unavailable.'); return; }
     fetch('/plate_plot/{{ excel_file_id }}/' + plateName)
       .then(function(r) {
-        if (r.status === 202 && retries > 0) {
-          setTimeout(function() { _poll(retries - 1); }, 4000);
-        } else if (r.ok) {
-          return r.blob().then(function(blob) {
-            var url = URL.createObjectURL(blob);
-            area.innerHTML = '<img src="' + url + '" style="max-width:100%;display:block;" alt="' + plateName + ' graph">';
-            area.style.display = 'block';
-            dlBtn.href = url;
-            dlBtn.download = '{{ filename }}'.replace('.xlsx', '_' + plateName + '.png');
-            dlBtn.style.display = 'inline-flex';
-          });
-        } else {
-          area.innerHTML = '<div style="padding:1.5rem;color:var(--text-dim);font-size:0.82rem;">' + plateName + ' graph unavailable.</div>';
-          area.style.display = 'flex';
-        }
+        if (r.status !== 200) throw new Error('unavailable');
+        return r.blob();
       })
-      .catch(function() {
-        area.innerHTML = '<div style="padding:1.5rem;color:var(--text-dim);font-size:0.82rem;">Failed to load ' + plateName + '.</div>';
-        area.style.display = 'flex';
+      .then(function(blob) {
+        var url = _storeGraphUrl(plateName, blob);
+        if (currentGraphView === plateName) _showGraph(plateName, url);
+      })
+      .catch(function(err) {
+        if (currentGraphView !== plateName) return;
+        _graphMessage(err && err.message === 'unavailable'
+          ? plateName + ' graph unavailable.'
+          : 'Failed to load ' + plateName + '.');
       });
-  }
-  _poll(15);
+  });
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -617,50 +661,35 @@ function loadPlatePlot(plateName) {
    Regenerate: triggered only when the user changes a preset
    or quadrant toggle.
    ═══════════════════════════════════════════════════════ */
-function loadCachedGraph() {
-  var area  = document.getElementById('graphDisplayArea');
-  var dlBtn = document.getElementById('downloadGraphBtn');
-  area.innerHTML = '<div style="padding:2rem;"><div class="spinner-border spinner-border-sm text-success" role="status"></div><span style="font-size:0.82rem;color:var(--text-dim);margin-left:0.5rem;">Loading…</span></div>';
-  area.style.display = 'flex';
-  dlBtn.style.display = 'none';
+function loadCachedGraph(force) {
+  // Coming back to the summary view re-shows the last summary graph
+  // (initial or regenerated) without downloading it again.
+  if (!force && _graphUrls.summary) { _showGraph('summary', _graphUrls.summary); return; }
+  _graphSpinner('Loading…');
 
   var t0 = Date.now();
-  function _pollPlot(retries) {
+  whenPlotsSettled(function() {
+    if (plotsState === 'missing') { _graphMessage('Graph unavailable.'); return; }
     fetch('/summary_plot/{{ excel_file_id }}')
       .then(function(r) {
-        if (r.status === 202 && retries > 0) {
-          // R still running in background — check again shortly
-          setTimeout(function() { _pollPlot(retries - 1); }, 4000);
-        } else if (r.ok) {
-          return r.blob().then(function(blob) {
-            var url = URL.createObjectURL(blob);
-            area.innerHTML = '<img src="' + url + '" style="max-width:100%;display:block;" alt="Summary Graph">';
-            area.style.display = 'block';
-            dlBtn.href = url;
-            dlBtn.download = '{{ filename }}'.replace('.xlsx', '.png');
-            dlBtn.style.display = 'inline-flex';
-            var elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-            var _graphToastKey = 'toast_graph_{{ excel_file_id }}';
-            if (!sessionStorage.getItem(_graphToastKey)) {
-              ntaToast('Summary graph loaded in <strong>' + elapsed + 's</strong>', 'info', {duration: 5000});
-              sessionStorage.setItem(_graphToastKey, '1');
-            }
-          });
-        } else {
-          generateGraph();
-        }
+        if (r.status !== 200) { generateGraph(); return; }  // background R failed → render on demand
+        return r.blob().then(function(blob) {
+          var url = _storeGraphUrl('summary', blob);
+          if (currentGraphView === 'summary') _showGraph('summary', url);
+          var elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+          var _graphToastKey = 'toast_graph_{{ excel_file_id }}';
+          if (!sessionStorage.getItem(_graphToastKey)) {
+            ntaToast('Summary graph loaded in <strong>' + elapsed + 's</strong>', 'info', {duration: 5000});
+            sessionStorage.setItem(_graphToastKey, '1');
+          }
+        });
       })
       .catch(function() { generateGraph(); });
-  }
-  _pollPlot(15);
+  });
 }
 
 function generateGraph() {
-  var area  = document.getElementById('graphDisplayArea');
-  var dlBtn = document.getElementById('downloadGraphBtn');
-  area.innerHTML = '<div style="padding:2rem;"><div class="spinner-border spinner-border-sm text-success" role="status"></div><span style="font-size:0.82rem;color:var(--text-dim);margin-left:0.5rem;">Generating…</span></div>';
-  area.style.display = 'flex';
-  dlBtn.style.display = 'none';
+  _graphSpinner('Generating…');
 
   var fd = new FormData();
   fd.append('file_id', '{{ excel_file_id }}');
@@ -669,20 +698,19 @@ function generateGraph() {
 
   var t0 = Date.now();
   fetch("{{ url_for('generate_graphs') }}", { method:'POST', body:fd })
-    .then(function(r) { if (!r.ok) throw new Error('failed'); return r.blob(); })
+    .then(function(r) {
+      var type = r.headers.get('Content-Type') || '';
+      if (!r.ok || type.indexOf('image/') !== 0) throw new Error('failed');
+      return r.blob();
+    })
     .then(function(blob) {
-      var url = URL.createObjectURL(blob);
-      area.innerHTML = '<img src="' + url + '" style="max-width:100%;display:block;" alt="Summary Graph">';
-      area.style.display = 'block';
-      dlBtn.href = url;
-      dlBtn.download = '{{ filename }}'.replace('.xlsx', '.png');
-      dlBtn.style.display = 'inline-flex';
+      var url = _storeGraphUrl('summary', blob);
+      if (currentGraphView === 'summary') _showGraph('summary', url);
       var elapsed = ((Date.now() - t0) / 1000).toFixed(1);
       ntaToast('Graph regenerated in <strong>' + elapsed + 's</strong>', 'info', {duration: 5000});
     })
     .catch(function() {
-      area.innerHTML = '<div style="padding:1.5rem;color:var(--text-dim);font-size:0.82rem;">Graph generation failed.</div>';
-      area.style.display = 'flex';
+      if (currentGraphView === 'summary') _graphMessage('Graph generation failed.');
     });
 }
 
@@ -1128,8 +1156,11 @@ const pc4 = "{{ _preset.get('Q4', '#e74c3c') }}";
           if (data.plates && data.plates.length > 0) {
             buildPlatePills(data.plates);
           }
-        } else if (!data.missing) {
-          setTimeout(check, 3000);
+          _settlePlots('ready');     // load any graph waiting on the plots
+        } else if (data.missing) {
+          _settlePlots('missing');
+        } else {
+          setTimeout(check, 2000);
         }
       })
       .catch(function() { setTimeout(check, 5000); });

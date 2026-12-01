@@ -81,6 +81,31 @@
 .pm-well-empty {
   background-color: var(--bg-raised, #f0f0f0);
 }
+/* Sample ID that matched no Custom format — shown as typed, flagged red */
+.pm-grid td.pm-well-error {
+  background: var(--pm-error-bg, #ffd4d1);
+  color: var(--pm-error-ink, #7a1610);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px var(--pm-error-edge, #d93025);
+}
+.pm-format-warning {
+  font-size: 0.8rem;
+  color: var(--danger, #c0392b);
+  margin-top: 0.5rem;
+  word-break: break-word;
+}
+/* Inline "Custom" switch next to a section label */
+.pm-custom-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0;
+}
+.pm-custom-switch .form-check-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8rem;
+}
 .pm-preview-nav-btn {
   background: none;
   border: 1px solid var(--border-sharp, rgba(120,120,120,0.3));
@@ -234,6 +259,7 @@
 
       <div style="margin-bottom: 0.75rem;">
         <div id="pmPreviewGrid"></div>
+        <div id="pmFormatWarning" class="pm-format-warning" style="display:none;"></div>
       </div>
 
       <hr class="my-3">
@@ -271,8 +297,15 @@
         <hr class="my-3">
 
         <!-- Sample ID Settings -->
-        <div class="pm-section-label">Sample ID Settings</div>
-        <div class="row g-3 mb-4">
+        <div class="pm-section-label d-flex align-items-center gap-3">
+          <span>Sample ID Settings</span>
+          <div class="form-check form-switch pm-custom-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="pm_std_custom_enabled" onchange="pmStdCustomToggle()">
+            <label class="form-check-label" for="pm_std_custom_enabled">Custom</label>
+          </div>
+        </div>
+        <div id="pmStdCustomEditor" class="mb-4" style="display:none;"></div>
+        <div id="pmStdStandardFields" class="row g-3 mb-4">
           <div class="col-6 col-md-3">
             <label class="form-label" style="font-size:0.85rem;">Prefix</label>
             <input type="text" class="form-control form-control-sm pm-live" name="prefix" placeholder="Optional">
@@ -373,8 +406,15 @@
 
         <hr class="my-3">
 
-        <div class="pm-section-label">Sample ID Settings</div>
-        <div class="row g-3 mb-3">
+        <div class="pm-section-label d-flex align-items-center gap-3">
+          <span>Sample ID Settings</span>
+          <div class="form-check form-switch pm-custom-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="pm_modular_custom_enabled" onchange="pmModularCustomToggle()">
+            <label class="form-check-label" for="pm_modular_custom_enabled">Custom</label>
+          </div>
+        </div>
+        <div id="pmModularCustomEditor" class="mb-3" style="display:none;"></div>
+        <div id="pmModularStandardFields" class="row g-3 mb-3">
           <div class="col-6 col-md-3">
             <label class="form-label" style="font-size:0.85rem;">Prefix</label>
             <input type="text" class="form-control form-control-sm" id="pm_modular_default_prefix" placeholder="Optional" oninput="pmModularDefaultsChange()">
@@ -402,7 +442,7 @@
 
         <div class="pm-section-label">Wells &amp; Groups</div>
         <p style="font-size:0.8rem; color:var(--text-dim,#888); margin-bottom:0.75rem;">
-          Click a well to select it, click-drag for a rectangular block, shift-click to select wells between points, or Ctrl-click (Cmd-click on Mac) to add or remove individual wells. A group applies its own prefix/suffix/padding to the
+          Click a well to select it, click-drag for a rectangular block, shift-click to select wells between points, or Ctrl-click (Cmd-click on Mac) to add or remove individual wells. A group applies its own prefix/suffix/padding, or its own Custom formats, to the
           sample IDs.
         </p>
 
@@ -418,24 +458,33 @@
 
         <div id="pmGroupForm" class="pm-group-form mb-3" style="display:none;">
           <input type="hidden" id="pmGroupFormEditingId">
-          <div class="row g-3 mb-3">
+          <div class="row g-3 mb-3 align-items-end">
             <div class="col-12 col-md-4">
               <label class="form-label" style="font-size:0.85rem;">Group Name</label>
               <input type="text" class="form-control form-control-sm" id="pmGroupFormName" placeholder="e.g. PosCtrl">
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-12 col-md-8">
+              <div class="form-check form-switch pm-custom-switch" style="padding-bottom:0.3rem;">
+                <input class="form-check-input" type="checkbox" role="switch" id="pmGroupFormCustomEnabled" onchange="pmGroupFormCustomToggle()">
+                <label class="form-check-label" for="pmGroupFormCustomEnabled">Custom formats for this group</label>
+              </div>
+            </div>
+          </div>
+          <div id="pmGroupFormCustomEditor" class="mb-3" style="display:none;"></div>
+          <div id="pmGroupFormStandardFields" class="row g-3 mb-3">
+            <div class="col-6 col-md-3">
               <label class="form-label" style="font-size:0.85rem;">Prefix</label>
               <input type="text" class="form-control form-control-sm" id="pmGroupFormPrefix" placeholder="Optional">
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-6 col-md-3">
               <label class="form-label" style="font-size:0.85rem;">Suffix</label>
               <input type="text" class="form-control form-control-sm" id="pmGroupFormSuffix" placeholder="Optional">
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-6 col-md-3">
               <label class="form-label" style="font-size:0.85rem;">ID Length</label>
               <input type="number" class="form-control form-control-sm" id="pmGroupFormIdLength" min="1" placeholder="e.g. 4">
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-6 col-md-3">
               <label class="form-label" style="font-size:0.85rem;">Pad Character</label>
               <input type="text" class="form-control form-control-sm" id="pmGroupFormPadChar" maxlength="1" placeholder="0">
             </div>
@@ -493,6 +542,7 @@
 
 </div>
 
+<script src="{{ url_for('static', filename='pm_custom_format.js') }}"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 // PLATE MAPPER — client-side grid logic (mirrors Python backend)
@@ -589,17 +639,96 @@ function pmReadFormData() {
         var raw     = taEl ? taEl.value : '';
         var nums = raw.replace(/;/g, ',').split(',').map(function(s){ return s.trim(); }).filter(Boolean);
         var formatted = [];
+        var errorValues = {};   // formatted values that matched no Custom format
+        var problems = [];
         nums.forEach(function(n) {
+            if (pmStdCustom.enabled) {
+                var res = pmCfFormat(n, pmStdCustom);
+                if (res === null) return;
+                formatted.push(res.value);
+                if (res.error) { errorValues[res.value] = true; problems.push(n); }
+                return;
+            }
             var f = pmFormatId(n, prefix, suffix, idLength, padChar);
             if (f !== null) formatted.push(f);
         });
         plates.push({
             label: label,
             grid: pmBuildGrid(formatted, replCount, layout, posLabel, negLabel, ctrl3Lbl, incPos, incNeg, incCtrl3),
-            controlLabels: ctrlSet
+            controlLabels: ctrlSet,
+            errorValues: errorValues,
+            problems: problems
         });
     }
     return plates;
+}
+
+// Lists every sample ID (across all plates) that matched no Custom format.
+// `plates` is [{ label, problems: [raw entries] }].
+function pmRenderFormatWarning(plates) {
+    var el = document.getElementById('pmFormatWarning');
+    if (!el) return;
+    var withProblems = plates.filter(function(p) { return p.problems && p.problems.length; });
+    if (!withProblems.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+    var total = 0;
+    var parts = withProblems.map(function(p) {
+        var seen = {}, list = [];
+        p.problems.forEach(function(raw) { if (!seen[raw]) { seen[raw] = true; list.push(raw); } });
+        total += list.length;
+        var text = list.map(pmCfEsc).join(', ');
+        return plates.length > 1 ? '<strong>' + pmCfEsc(p.label) + ':</strong> ' + text : text;
+    });
+    el.innerHTML = '⚠ ' + total + ' sample ID' + (total !== 1 ? 's don’t' : ' doesn’t') +
+        ' match any Custom format, so ' + (total !== 1 ? 'they are' : 'it is') + ' shown as typed (red): ' + parts.join('; ');
+    el.style.display = '';
+}
+
+// ── Standard Mode: Custom formats ────────────────────────────────
+var pmStdCustom = pmCfDefault();
+var pmStdCustomEditor = null;
+
+function pmLoadStdCustom() {
+    try {
+        var s = sessionStorage.getItem('pm_custom_format');
+        if (s) pmStdCustom = pmCfNormalize(JSON.parse(s));
+    } catch (e) {}
+}
+
+function pmSaveStdCustom() {
+    try { sessionStorage.setItem('pm_custom_format', JSON.stringify(pmStdCustom)); } catch (e) {}
+}
+
+function pmApplyStdCustomUI() {
+    var on = !!pmStdCustom.enabled;
+    var sw = document.getElementById('pm_std_custom_enabled');
+    if (sw) sw.checked = on;
+    document.getElementById('pmStdCustomEditor').style.display = on ? '' : 'none';
+    document.getElementById('pmStdStandardFields').style.display = on ? 'none' : '';
+}
+
+function pmMountStdCustom() {
+    pmStdCustomEditor = pmCfMountEditor(document.getElementById('pmStdCustomEditor'), pmStdCustom, function() {
+        pmSaveStdCustom();
+        pmRenderPreview();
+    });
+    pmApplyStdCustomUI();
+}
+
+function pmStdCustomToggle() {
+    pmStdCustom.enabled = document.getElementById('pm_std_custom_enabled').checked;
+    pmApplyStdCustomUI();
+    pmSaveStdCustom();
+    pmRenderPreview();
+}
+
+// Replaces the Standard Mode custom config (used by preset loading).
+function pmSetStdCustom(cfg) {
+    pmStdCustom = pmCfNormalize(cfg);
+    pmSaveStdCustom();
+    if (pmStdCustomEditor) {
+        pmStdCustomEditor.setConfig(pmStdCustom);
+        pmApplyStdCustomUI();
+    }
 }
 
 function pmRenderPreview() {
@@ -625,6 +754,7 @@ function pmRenderPreview() {
 
     var plate = pmGridCache[pmCurrentPlate];
     titleEl.textContent = plate.label;
+    pmRenderFormatWarning(pmGridCache);
 
     var LETTERS = 'ABCDEFGH';
     var html = '<table class="pm-grid"><thead><tr><th class="pm-well-row-label"></th>';
@@ -635,7 +765,10 @@ function pmRenderPreview() {
         html += '<tr><th class="pm-well-row-label">' + LETTERS[r] + '</th>';
         for (var c = 0; c < 12; c++) {
             var well = plate.grid[r][c];
-            var cls  = !well ? 'pm-well-empty' : (plate.controlLabels[well] ? 'pm-well-control' : 'pm-well-sample');
+            var cls  = !well ? 'pm-well-empty'
+                     : plate.controlLabels[well] ? 'pm-well-control'
+                     : plate.errorValues[well]   ? 'pm-well-error'
+                     : 'pm-well-sample';
             var display = well.length > 9 ? well.substring(0, 8) + '…' : well;
             html += '<td class="' + cls + '" title="' + well.replace(/"/g, '&quot;') + '">' + display + '</td>';
         }
@@ -736,6 +869,7 @@ function pmNewModularPlate() {
     return {
         label: '', groups: [],
         defaultPrefix: '', defaultSuffix: '', defaultIdLength: 0, defaultPadChar: '0', defaultRawText: '',
+        defaultCustom: pmCfDefault(),
         replicateCount: 2, layoutMode: 'vertical',
         controlsEnabled: false, controlCount: 3, controls: []
     };
@@ -1054,16 +1188,45 @@ function pmBuildGridModular(plate) {
         group.wells.forEach(function(w) { ownerByWell[w] = group; });
     });
 
+    var plateCustom = (plate.defaultCustom && plate.defaultCustom.enabled) ? plate.defaultCustom : null;
+    var errorByWell = {};
+    var problemSeen = {};
+    var problems = [];
+
+    // Returns null (blank entry) or { value, error }.
     function formatForWell(wellId, raw) {
         var owner = ownerByWell[wellId];
+        // A group with its own Custom formats always uses them.
+        if (owner && owner.custom && owner.custom.enabled) return pmCfFormat(raw, owner.custom);
+        var ownerHasStd = !!(owner && (owner.prefix || owner.suffix || owner.idLength));
+        // A group that changes nothing follows the plate default, including
+        // the plate's Custom formats when those are switched on.
+        if (plateCustom && !ownerHasStd) return pmCfFormat(raw, plateCustom);
         // A blank field on a group inherits that field from the plate's
         // default Sample ID Settings, so a group only needs to set the
-        // parts of the tag it actually changes.
-        var prefix   = (owner && owner.prefix)   ? owner.prefix   : (plate.defaultPrefix || '');
-        var suffix   = (owner && owner.suffix)   ? owner.suffix   : (plate.defaultSuffix || '');
-        var idLength = (owner && owner.idLength) ? parseInt(owner.idLength) : (parseInt(plate.defaultIdLength) || 0);
-        var padChar  = (owner && owner.padChar)  ? owner.padChar  : (plate.defaultPadChar || '0');
-        return pmFormatId(raw, prefix, suffix, idLength, padChar);
+        // parts of the tag it actually changes. When the plate default is
+        // Custom there are no single fields to inherit, so blanks mean none.
+        var basePrefix = plateCustom ? '' : (plate.defaultPrefix || '');
+        var baseSuffix = plateCustom ? '' : (plate.defaultSuffix || '');
+        var baseLength = plateCustom ? 0  : (parseInt(plate.defaultIdLength) || 0);
+        var basePad    = plateCustom ? '0' : (plate.defaultPadChar || '0');
+        var prefix   = (owner && owner.prefix)   ? owner.prefix   : basePrefix;
+        var suffix   = (owner && owner.suffix)   ? owner.suffix   : baseSuffix;
+        var idLength = (owner && owner.idLength) ? parseInt(owner.idLength) : baseLength;
+        var padChar  = (owner && owner.padChar)  ? owner.padChar  : basePad;
+        var v = pmFormatId(raw, prefix, suffix, idLength, padChar);
+        return v === null ? null : { value: v, error: false };
+    }
+
+    function placeSample(wellId, raw) {
+        var fmt = formatForWell(wellId, raw);
+        if (fmt === null) return;
+        var p = pmParseWellId(wellId);
+        grid[p.row][p.col] = fmt.value;
+        if (fmt.error) {
+            errorByWell[wellId] = true;
+            if (!problemSeen[raw]) { problemSeen[raw] = true; problems.push(raw); }
+        }
     }
 
     var rep = Math.max(1, parseInt(plate.replicateCount) || 1);
@@ -1077,30 +1240,21 @@ function pmBuildGridModular(plate) {
         var ns = Math.min(slots.length, rawEntries.length);
         for (var i = 0; i < ns; i++) {
             var raw = rawEntries[i];
-            slots[i].forEach(function(wellId) {
-                var fmt = formatForWell(wellId, raw);
-                if (fmt === null) return;
-                var p = pmParseWellId(wellId);
-                grid[p.row][p.col] = fmt;
-            });
+            slots[i].forEach(function(wellId) { placeSample(wellId, raw); });
         }
     } else {
         var flat = pmComputeSampleSlotsVertical(claimed);
         var idx = 0;
         for (var j = 0; j < rawEntries.length && idx < flat.length; j++) {
-            var rawJ = rawEntries[j];
             for (var k = 0; k < rep && idx < flat.length; k++) {
-                var wellId2 = flat[idx];
+                placeSample(flat[idx], rawEntries[j]);
                 idx++;
-                var fmt2 = formatForWell(wellId2, rawJ);
-                if (fmt2 === null) continue;
-                var p2 = pmParseWellId(wellId2);
-                grid[p2.row][p2.col] = fmt2;
             }
         }
     }
 
-    return { grid: grid, ownerByWell: ownerByWell, controlByWell: controlByWell };
+    return { grid: grid, ownerByWell: ownerByWell, controlByWell: controlByWell,
+             errorByWell: errorByWell, problems: problems };
 }
 
 // ── Rendering ──────────────────────────────────────────────────
@@ -1124,6 +1278,18 @@ function pmSyncModularPlateFields() {
     if (idl) idl.value = plate.defaultIdLength || '';
     if (pad) pad.value = plate.defaultPadChar || '';
     if (txt) txt.value = plate.defaultRawText || '';
+
+    // Custom formats editor edits this plate's config in place.
+    if (!plate.defaultCustom) plate.defaultCustom = pmCfDefault();
+    if (!pmModularCustomEditor) {
+        pmModularCustomEditor = pmCfMountEditor(document.getElementById('pmModularCustomEditor'), plate.defaultCustom, function() {
+            pmSaveModularState();
+            pmRenderPreview();
+        });
+    } else {
+        pmModularCustomEditor.setConfig(plate.defaultCustom);
+    }
+    pmApplyModularCustomUI();
 
     var ce = document.getElementById('pm_modular_controls_enabled');
     var cc = document.getElementById('pm_modular_control_count');
@@ -1180,6 +1346,8 @@ function pmRenderModularGrid() {
             var style  = '';
             if (ctrl) {
                 cls = 'pm-well-control';
+            } else if (built.errorByWell[wellId]) {
+                cls = 'pm-well-error';
             } else if (owner) {
                 cls = 'pm-well-assigned';
                 style = ' style="--pm-g:' + owner.color + ';"';   // painted by .pm-well-assigned (theme-aware)
@@ -1196,6 +1364,14 @@ function pmRenderModularGrid() {
     html += '</tbody></table>';
     document.getElementById('pmPreviewGrid').innerHTML = html;
     pmRenderSelectionHighlight();
+
+    // Flag unmatched IDs on every plate, not just the one on screen.
+    pmRenderFormatWarning(pmModularPlates.map(function(p, i) {
+        return {
+            label: p.label || ('Plate ' + (i + 1)),
+            problems: i === pmModularCurrentPlate ? built.problems : pmBuildGridModular(p).problems
+        };
+    }));
 }
 
 function pmRenderModularPreview() {
@@ -1323,11 +1499,67 @@ function pmOpenNewGroupForm() {
     document.getElementById('pmGroupFormSuffix').value = '';
     document.getElementById('pmGroupFormIdLength').value = '';
     document.getElementById('pmGroupFormPadChar').value = '';
+    pmGroupFormSetCustom(pmGroupFormSeedCustom());
     document.getElementById('pmGroupForm').style.display = '';
 }
 
 function pmCancelGroupForm() {
     document.getElementById('pmGroupForm').style.display = 'none';
+}
+
+// ── Group form: Custom formats ─────────────────────────────────
+// The form edits a working copy; it is only written to the group on Save.
+var pmGroupFormCustom = pmCfDefault();
+var pmGroupFormCustomEditor = null;
+
+// A new group's formats start as a copy of the plate default's Custom
+// formats (switched off), so there's something to tweak rather than a blank.
+function pmGroupFormSeedCustom() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    var seed = pmCfNormalize(plate && plate.defaultCustom);
+    seed.enabled = false;
+    return seed;
+}
+
+function pmGroupFormSetCustom(cfg) {
+    pmGroupFormCustom = cfg;
+    var el = document.getElementById('pmGroupFormCustomEditor');
+    if (!pmGroupFormCustomEditor) pmGroupFormCustomEditor = pmCfMountEditor(el, cfg, null);
+    else pmGroupFormCustomEditor.setConfig(cfg);
+    document.getElementById('pmGroupFormCustomEnabled').checked = !!cfg.enabled;
+    pmGroupFormApplyCustomUI();
+}
+
+function pmGroupFormApplyCustomUI() {
+    var on = !!pmGroupFormCustom.enabled;
+    document.getElementById('pmGroupFormCustomEditor').style.display = on ? '' : 'none';
+    document.getElementById('pmGroupFormStandardFields').style.display = on ? 'none' : '';
+}
+
+function pmGroupFormCustomToggle() {
+    pmGroupFormCustom.enabled = document.getElementById('pmGroupFormCustomEnabled').checked;
+    pmGroupFormApplyCustomUI();
+}
+
+// ── Modular plate default: Custom formats ─────────────────────
+var pmModularCustomEditor = null;
+
+function pmApplyModularCustomUI() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    var on = !!(plate && plate.defaultCustom && plate.defaultCustom.enabled);
+    document.getElementById('pm_modular_custom_enabled').checked = on;
+    document.getElementById('pmModularCustomEditor').style.display = on ? '' : 'none';
+    document.getElementById('pmModularStandardFields').style.display = on ? 'none' : '';
+}
+
+function pmModularCustomToggle() {
+    var plate = pmModularPlates[pmModularCurrentPlate];
+    if (!plate) return;
+    if (!plate.defaultCustom) plate.defaultCustom = pmCfDefault();
+    plate.defaultCustom.enabled = document.getElementById('pm_modular_custom_enabled').checked;
+    pmApplyModularCustomUI();
+    pmSaveModularState();
+    pmRenderPreview();
 }
 
 function pmSaveGroupForm() {
@@ -1339,7 +1571,8 @@ function pmSaveGroupForm() {
         prefix: document.getElementById('pmGroupFormPrefix').value,
         suffix: document.getElementById('pmGroupFormSuffix').value,
         idLength: parseInt(document.getElementById('pmGroupFormIdLength').value) || 0,
-        padChar: (document.getElementById('pmGroupFormPadChar').value || '')[0] || ''
+        padChar: (document.getElementById('pmGroupFormPadChar').value || '')[0] || '',
+        custom: pmCfNormalize(pmGroupFormCustom)
     };
     var groups = pmCurrentPlateGroups();
     var group;
@@ -1410,6 +1643,7 @@ function pmEditGroup(groupId) {
     document.getElementById('pmGroupFormSuffix').value = group.suffix || '';
     document.getElementById('pmGroupFormIdLength').value = group.idLength || '';
     document.getElementById('pmGroupFormPadChar').value = group.padChar || '';
+    pmGroupFormSetCustom(group.custom ? pmCfNormalize(group.custom) : pmGroupFormSeedCustom());
     document.getElementById('pmGroupForm').style.display = '';
     pmRenderSelectionHighlight();
 }
@@ -1434,11 +1668,16 @@ function pmRenderGroupList() {
         listEl.innerHTML = '<p style="font-size:0.82rem; color:var(--text-dim,#888);">No groups yet on this plate.</p>';
     } else {
         listEl.innerHTML = groups.map(function(g) {
-            var parts = [];
-            if (g.prefix) parts.push('prefix "' + g.prefix + '"');
-            if (g.suffix) parts.push('suffix "' + g.suffix + '"');
-            if (g.idLength) parts.push('length ' + g.idLength);
-            var summary = parts.length ? parts.join(', ') : 'no formatting change';
+            var summary;
+            if (g.custom && g.custom.enabled) {
+                summary = pmCfSummary(g.custom);
+            } else {
+                var parts = [];
+                if (g.prefix) parts.push('prefix "' + g.prefix + '"');
+                if (g.suffix) parts.push('suffix "' + g.suffix + '"');
+                if (g.idLength) parts.push('length ' + g.idLength);
+                summary = parts.length ? parts.join(', ') : 'plate default formatting';
+            }
             return '<div class="pm-group-row">' +
                 '<span class="pm-group-swatch" style="background:' + g.color + ';"></span>' +
                 '<span style="font-weight:600; flex:1;">' + g.name.replace(/</g, '&lt;') + '</span>' +
@@ -1507,6 +1746,8 @@ function pmLoadModularState() {
             if (Array.isArray(parsed) && parsed.length) {
                 pmModularPlates = parsed.map(function(p) {
                     var plate = Object.assign(pmNewModularPlate(), p, { groups: p.groups || [] });
+                    plate.defaultCustom = pmCfNormalize(p.defaultCustom);
+                    plate.groups.forEach(function(g) { if (g.custom) g.custom = pmCfNormalize(g.custom); });
                     pmSyncControlsArrayFor(plate);
                     return plate;
                 });
@@ -1538,6 +1779,9 @@ function setAllSettings(s) {
     sv('replicate_count', s.replicate_count);
     var lm = q('[name="layout_mode"]'); if (lm) lm.value = s.layout_mode || 'vertical';
     sv('plate_count',   s.plate_count);
+    // Presets saved before Custom formats existed have no custom_format,
+    // which normalizes to Custom switched off.
+    pmSetStdCustom(s.custom_format);
 }
 
 async function loadPresetSettings() {
@@ -1704,8 +1948,10 @@ function copyRangeToClipboard() {
 // ═══════════════════════════════════════════════════════════════
 
 window.addEventListener('DOMContentLoaded', async function() {
+    pmLoadStdCustom();
     loadFormInputs();
     await loadPresetSettings();
+    pmMountStdCustom();   // Custom formats editor (after any preset has set the config)
     updatePlateInputs();  // builds textareas + triggers pmRenderPreview
     saveFormInputs();
     wirePreviewInputs();  // wires Controls / Sample ID / Layout inputs

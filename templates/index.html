@@ -431,35 +431,53 @@
     let currentPlateIndex = 0;
 
     // ── Fetch dilution labels from template ──────────────────
+    const ROW_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    let dilutionsFromTemplate = false;   // false → row letters shown (no template / not loaded)
+    let dilutionsRequest = 0;
+
+    // Dilution labels from the template the current layout uses
+    // (triplicate template, or the duplicate template in duplicate mode).
     async function fetchTemplateDilutions() {
+      const requestId = ++dilutionsRequest;
+      const layout = window.assayMode === 'duplicate' ? 'duplicate' : 'triplicate';
+      let dilutions = null;
       try {
-        const response = await fetch('/get_template_dilutions');
+        const response = await fetch('/get_template_dilutions?layout=' + layout);
         const data = await response.json();
         if (data.status === 'success' && data.dilutions && data.dilutions.length > 0) {
-          templateDilutions = data.dilutions.slice(0, 8);
-          const rowLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-          while (templateDilutions.length < 8) templateDilutions.push(rowLetters[templateDilutions.length]);
-          renderPreview();
-          updateConfigDilutions();
+          dilutions = data.dilutions.slice(0, 8);
+          while (dilutions.length < 8) dilutions.push(ROW_LETTERS[dilutions.length]);
         }
       } catch (error) {
         console.log('Could not fetch template dilutions, using default row letters');
       }
+      if (requestId !== dilutionsRequest) return;   // a newer request (layout switch) superseded this one
+      dilutionsFromTemplate = !!dilutions;
+      templateDilutions = dilutions || ROW_LETTERS.slice();
+      renderPreview();
+      updateConfigDilutions();
     }
+    document.addEventListener('assayModeChanged', fetchTemplateDilutions);
 
     function updateConfigDilutions() {
       const container = document.getElementById('dilutionSeriesDisplay');
       if (!container) return;
-      let html = '';
+      if (!dilutionsFromTemplate) {
+        container.innerHTML = '<span class="cfg-muted" style="font-size:0.76rem;">Unavailable — no template set for this layout</span>';
+        return;
+      }
+      container.innerHTML = '';
       templateDilutions.forEach((dil, idx) => {
-        const isNSC = idx === 7;
-        const bg   = isNSC ? 'rgba(40,167,69,0.1)' : 'var(--bg-raised,#f8f9fa)';
-        const bdr  = isNSC ? '1px solid rgba(40,167,69,0.35)' : '1px solid var(--border,#dee2e6)';
-        const col  = isNSC ? 'var(--teal,#28a745)' : 'var(--text-primary,#333)';
-        const lbl  = isNSC ? `${dil} <span style="font-size:0.65rem;opacity:0.75;">NSC</span>` : dil;
-        html += `<span style="padding:0.18rem 0.45rem;background:${bg};border:${bdr};border-radius:4px;font-size:0.78rem;font-weight:600;color:${col};white-space:nowrap;">${lbl}</span>`;
+        const chip = document.createElement('span');
+        chip.className = 'cfg-dil' + (idx === 7 ? ' cfg-dil--nsc' : '');
+        chip.textContent = dil;
+        if (idx === 7) {
+          const tag = document.createElement('small');
+          tag.textContent = 'NSC';
+          chip.appendChild(tag);
+        }
+        container.appendChild(chip);
       });
-      container.innerHTML = html;
     }
 
     // ── Form input helpers ────────────────────────────────────
@@ -739,155 +757,366 @@
 
   <hr class="my-4">
 
-  <!-- CURRENT CONFIGURATION CARD -->
-  <div class="card" style="overflow: hidden;">
-    <div class="card-header d-flex align-items-center justify-content-between" style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border, #dee2e6);">
-      <span style="font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-dim, #888);">Current Configuration <span style="font-size: 0.7rem; font-weight: 700; background: #3b82f6; color: #fff; border-radius: 3px; padding: 1px 5px; letter-spacing: 0.04em; vertical-align: middle;">WIP</span></span>
-      <a href="{{ url_for('settings') }}" class="btn btn-sm btn-outline-success" style="font-size: 0.72rem; padding: 0.15rem 0.55rem;">Edit Settings</a>
+  <!-- ══════════════════════════════════════════════════════════════
+       CURRENT CONFIGURATION — live summary of what "Process File" will use.
+       Server-rendered from settings, then kept in sync with the form by the
+       script below (layout, template, file, CSV mode, pseudotypes, filename).
+       ══════════════════════════════════════════════════════════════ -->
+  {% set _cfg_preset = settings.presets.get(settings.selected_preset, settings.presets.get('default', {})) %}
+  <div class="card cfg-card" id="configCard">
+    <div class="card-header cfg-head">
+      <div class="cfg-head__title">
+        <span>Current Configuration</span>
+        <span id="cfgStatus" class="cfg-status cfg-status--warn" role="status" aria-live="polite">Checking…</span>
+      </div>
+      <a href="{{ url_for('settings') }}" class="btn btn-sm btn-outline-success cfg-head__btn">Settings</a>
     </div>
 
-    <div class="card-body" style="padding: 0;">
-      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; min-width: 0;">
+    <div class="cfg-grid">
 
-        <!-- ── Col 1: Template & Setup ── -->
-        <div style="padding: 0.85rem 1.1rem; border-right: 1px solid var(--border, #dee2e6);">
-          <div style="font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.55px; color: var(--text-dim, #999); margin-bottom: 0.65rem;">Template &amp; Setup</div>
-
-          <!-- Template filename -->
-          <div style="margin-bottom: 0.5rem;">
-            <div style="font-size: 0.68rem; color: var(--text-dim, #999); margin-bottom: 0.1rem;">Active template</div>
-            <div style="font-size: 0.84rem; font-weight: 600; color: var(--text-primary, #333); word-break: break-word;">
-              {{ settings.template_path.split('/')[-1] if settings.template_path else 'None selected' }}
-            </div>
-          </div>
-
-          <!-- Mode + Pseudotypes inline -->
-          <div style="display: flex; gap: 1rem; margin-bottom: 0.6rem; flex-wrap: wrap;">
-            <div>
-              <div style="font-size: 0.68rem; color: var(--text-dim, #999); margin-bottom: 0.1rem;">CSV mode</div>
-              <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary, #333);">
-                {% if settings.get('default_data_mode', 'standard') == 'data_only' %}Data Only{% else %}Standard{% endif %}
-              </div>
-            </div>
-            <div>
-              <div style="font-size: 0.68rem; color: var(--text-dim, #999); margin-bottom: 0.1rem;">Pseudotypes</div>
-              <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary, #333);">
-                {{ settings.get('default_num_pseudotypes', 1) }} per plate
-              </div>
-            </div>
-          </div>
-
-          <!-- Dilutions -->
-          <div>
-            <div style="font-size: 0.68rem; color: var(--text-dim, #999); margin-bottom: 0.3rem;">Dilution series</div>
-            <div id="dilutionSeriesDisplay" style="display: flex; gap: 0.25rem; flex-wrap: wrap; align-items: center;">
-              <span style="font-size: 0.78rem; color: var(--text-dim, #888);">Loading…</span>
-            </div>
-          </div>
+      <!-- ── This run (live from the form) ── -->
+      <section class="cfg-panel">
+        <div class="cfg-panel__head">
+          <span class="cfg-panel__title">This Run</span>
+          <a class="cfg-edit" href="{{ url_for('settings') }}#sec-templates">Templates</a>
         </div>
+        <dl class="cfg-list">
+          <div class="cfg-row"><dt>Layout</dt><dd id="cfgLayout">Triplicate</dd></div>
+          <div class="cfg-row cfg-row--stack"><dt>Template</dt><dd id="cfgTemplate" class="cfg-file">—</dd></div>
+          <div class="cfg-row cfg-row--stack"><dt>CSV file</dt><dd id="cfgFile" class="cfg-file cfg-muted">No file loaded</dd></div>
+          <div class="cfg-row"><dt>CSV mode</dt><dd id="cfgCsvMode">—</dd></div>
+          <div class="cfg-row"><dt>Pseudotypes</dt><dd id="cfgPseudotypes">—</dd></div>
+          <div class="cfg-row cfg-row--stack"><dt>Output file</dt><dd id="cfgOutput" class="cfg-file cfg-mono">—</dd></div>
+          <div class="cfg-row"><dt>Graph labels</dt><dd id="cfgLabels">Default</dd></div>
+        </dl>
+      </section>
 
-        <!-- ── Col 2: Analysis ── -->
-        <div style="padding: 0.85rem 1.1rem; border-right: 1px solid var(--border, #dee2e6);">
-          <div style="font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.55px; color: var(--text-dim, #999); margin-bottom: 0.65rem;">Analysis</div>
-
-          <!-- R² threshold -->
-          <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.45rem; gap: 0.5rem;">
-            <span style="font-size: 0.78rem; color: var(--text-mid, #666);">R² threshold</span>
-            <span style="font-size: 0.8rem; font-weight: 700; color: var(--text-primary, #333); font-family: monospace;">
-              {{ '%.2f'|format(settings.get('sigmoid_r2_threshold', 0.5)|float) }}
-            </span>
-          </div>
-
-          <!-- Outside LOD -->
-          <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.45rem; gap: 0.5rem;">
-            <span style="font-size: 0.78rem; color: var(--text-mid, #666);">Outside LOD</span>
-            {% if settings.get('lod_censor_include', false) %}
-              <span style="font-size: 0.78rem; font-weight: 600; color: var(--teal, #28a745);">censored</span>
-            {% else %}
-              <span style="font-size: 0.78rem; color: var(--text-dim, #999);">excluded</span>
-            {% endif %}
-          </div>
-
-          <!-- Disagreement threshold (fixed) -->
-          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;">
-            <span style="font-size: 0.78rem; color: var(--text-mid, #666);">Disagreement</span>
-            <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-primary, #333); font-family: monospace; white-space: nowrap;">
-              CV &gt;{{ cv_threshold_pct }}%
-            </span>
-          </div>
-
-          <!-- Divider -->
-          <div style="border-top: 1px solid var(--border, #dee2e6); margin: 0.7rem 0;"></div>
-
-          <!-- Error flagging -->
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; gap: 0.5rem;">
-            <span style="font-size: 0.78rem; color: var(--text-mid, #666);">Error flagging</span>
-            {% if settings.get('error_flagging', false) %}
-              <span style="display: inline-flex; align-items: center; gap: 0.3rem;">
-                <span style="font-size: 0.78rem; font-weight: 600; color: var(--teal, #28a745);">on</span>
-                <span style="font-size: 0.7rem; color: var(--text-dim, #999); font-family: monospace;">&middot; CV &gt;{{ cv_threshold_pct }}%</span>
-              </span>
-            {% else %}
-              <span style="font-size: 0.78rem; color: var(--text-dim, #999);">off</span>
-            {% endif %}
-          </div>
-
-          <!-- Timestamps -->
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
-            <span style="font-size: 0.78rem; color: var(--text-mid, #666);">Timestamps in filenames</span>
-            {% if settings.timestamp_in_filename %}
-              <span style="font-size: 0.78rem; font-weight: 600; color: var(--teal, #28a745);">on</span>
-            {% else %}
-              <span style="font-size: 0.78rem; color: var(--text-dim, #999);">off</span>
-            {% endif %}
-          </div>
+      <!-- ── Analysis rules (from settings) ── -->
+      <section class="cfg-panel">
+        <div class="cfg-panel__head">
+          <span class="cfg-panel__title">Analysis Rules</span>
+          <a class="cfg-edit" href="{{ url_for('settings') }}#sec-processing">Edit</a>
         </div>
-
-        <!-- ── Col 3: Colours ── -->
-        <div style="padding: 0.85rem 1.1rem;">
-          <div style="font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.55px; color: var(--text-dim, #999); margin-bottom: 0.65rem;">
-            Graph Colours &nbsp;<span style="font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-dim, #aaa);">({{ settings.selected_preset }})</span>
+        <div class="cfg-group">Linear interpolation</div>
+        <dl class="cfg-list">
+          <div class="cfg-row">
+            <dt>Error flagging</dt>
+            <dd>
+              {% if settings.get('error_flagging', false) %}
+                <span class="cfg-on">On</span> <span class="cfg-mono cfg-muted">CV &gt;{{ cv_threshold_pct }}%</span>
+              {% else %}
+                <span class="cfg-muted">Off</span>
+              {% endif %}
+            </dd>
           </div>
-
-          <div style="display: flex; flex-direction: column; gap: 0.4rem;">
-            {% for q in ['Q1', 'Q2', 'Q3', 'Q4'] %}
-              {% set col = settings.presets[settings.selected_preset][q] %}
-              {% set q_enabled = settings.quadrants and settings.quadrants.get(q, true) %}
-              <div style="display: flex; align-items: center; gap: 0.5rem; opacity: {{ '1' if q_enabled else '0.38' }};">
-                <span style="width: 13px; height: 13px; border-radius: 3px; background: {{ col }}; display: inline-block; box-shadow: 0 0 5px {{ col }}88; flex-shrink: 0;"></span>
-                <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary, #333); min-width: 22px;">{{ q }}</span>
-                <span style="font-size: 0.72rem; color: var(--text-dim, #aaa); font-family: monospace;">{{ col }}</span>
-                {% if not q_enabled %}
-                  <span style="font-size: 0.68rem; color: var(--text-dim, #aaa); margin-left: auto;">disabled</span>
-                {% endif %}
-              </div>
-            {% endfor %}
-            {% for s in ['S5', 'S6'] %}
-              {% set col = settings.presets[settings.selected_preset].get(s, '#6aa84f' if s == 'S5' else '#c27ba0') %}
-              <div class="dup-colour-row" style="display: flex; align-items: center; gap: 0.5rem;">
-                <span style="width: 13px; height: 13px; border-radius: 3px; background: {{ col }}; display: inline-block; box-shadow: 0 0 5px {{ col }}88; flex-shrink: 0;"></span>
-                <span style="font-size: 0.8rem; font-weight: 600; color: var(--text-primary, #333); min-width: 22px;">{{ s }}</span>
-                <span style="font-size: 0.72rem; color: var(--text-dim, #aaa); font-family: monospace;">{{ col }}</span>
-                <span style="font-size: 0.65rem; color: var(--text-dim, #bbb); margin-left: auto;">dup</span>
-              </div>
-            {% endfor %}
+          <div class="cfg-row" title="Replicate titres with a CV above this, or partly outside the dilution range">
+            <dt>Titre discrepancy</dt><dd class="cfg-mono">CV &gt;{{ cv_threshold_pct }}%</dd>
           </div>
-          <script>
-            (function() {
-              var rows = document.querySelectorAll('.dup-colour-row');
-              function syncDupRows() {
-                var isDup = document.getElementById('assayLayoutInput') && document.getElementById('assayLayoutInput').value === 'duplicate';
-                rows.forEach(function(r) { r.style.display = isDup ? 'flex' : 'none'; });
-              }
-              document.addEventListener('DOMContentLoaded', syncDupRows);
-              document.addEventListener('assayModeChanged', syncDupRows);
-            })();
-          </script>
+        </dl>
+        <div class="cfg-group">Curve fitting &amp; comparison</div>
+        <dl class="cfg-list">
+          <div class="cfg-row">
+            <dt>R² threshold</dt><dd class="cfg-mono">{{ '%.2f'|format(settings.get('sigmoid_r2_threshold', 0.5)|float) }}</dd>
+          </div>
+          <div class="cfg-row">
+            <dt>Outside-LOD samples</dt>
+            <dd>{% if settings.get('lod_censor_include', false) %}<span class="cfg-on">Included</span>{% else %}<span class="cfg-muted">Excluded</span>{% endif %}</dd>
+          </div>
+          <div class="cfg-row" title="NT50 vs IC50 pairs with a CV above this are disagreements">
+            <dt>NT50 vs IC50 disagreement</dt><dd class="cfg-mono">CV &gt;{{ comparison_cv_threshold_pct }}%</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- ── Graph colours (active preset, sections for the current layout) ── -->
+      <section class="cfg-panel">
+        <div class="cfg-panel__head">
+          <span class="cfg-panel__title">Graph Colours</span>
+          <a class="cfg-edit" href="{{ url_for('settings') }}#sec-graphs">Edit</a>
         </div>
+        <div class="cfg-preset">Preset <strong>{{ settings.selected_preset }}</strong></div>
+        <div id="cfgSwatches" class="cfg-swatches"></div>
+        <div id="cfgSwatchNote" class="cfg-note" style="display:none;">Faded sections are hidden on the summary graph by default.</div>
+      </section>
 
+    </div>
+
+    <!-- ── Dilution series of the template in use ── -->
+    <div class="cfg-dilutions">
+      <span class="cfg-panel__title">Dilution series</span>
+      <div id="dilutionSeriesDisplay" class="cfg-dil-list">
+        <span class="cfg-muted">Loading…</span>
       </div>
     </div>
   </div>
+
+  <script>
+  (function () {
+    var CFG = {
+      triTemplate: {{ (settings.template_path.split('/')[-1] if settings.template_path else '')|tojson }},
+      dupTemplate: {{ (settings.duplicate_template_path.split('/')[-1] if settings.duplicate_template_path else '')|tojson }},
+      defaultMode: {{ settings.get('default_data_mode', 'standard')|tojson }},
+      colours:     {{ _cfg_preset|tojson }},
+      quadrants:   {{ settings.get('quadrants', {})|tojson }}
+    };
+    var DEFAULT_COLOURS = { Q1: '#ff7e79', Q2: '#ffd479', Q3: '#009193', Q4: '#d783ff', S5: '#6aa84f', S6: '#c27ba0' };
+
+    function $(id) { return document.getElementById(id); }
+    function setText(id, text, muted) {
+      var el = $(id);
+      if (!el) return;
+      el.textContent = text;
+      el.classList.toggle('cfg-muted', !!muted);
+    }
+    function csvList(id) {
+      var el = $(id);
+      return el ? el.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [];
+    }
+
+    // Section keys shown for the current layout, with the preset colour key each
+    // uses (S1–S4 share Q1–Q4) and whether the summary graph shows it by default.
+    function sectionsFor(isDup) {
+      var keys = isDup ? ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'] : ['Q1', 'Q2', 'Q3', 'Q4'];
+      return keys.map(function (k, i) {
+        var colourKey = (isDup && i < 4) ? 'Q' + (i + 1) : k;
+        var visible = i < 4 ? CFG.quadrants['Q' + (i + 1)] !== false : true;
+        return { key: k, colour: CFG.colours[colourKey] || DEFAULT_COLOURS[colourKey], visible: visible };
+      });
+    }
+
+    function renderSwatches(isDup) {
+      var wrap = $('cfgSwatches');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      var anyHidden = false;
+      sectionsFor(isDup).forEach(function (s) {
+        var chip = document.createElement('div');
+        chip.className = 'cfg-swatch' + (s.visible ? '' : ' cfg-swatch--off');
+        chip.title = s.key + ' · ' + s.colour + (s.visible ? '' : ' · hidden on summary graph by default');
+        var dot = document.createElement('span');
+        dot.className = 'cfg-swatch__dot';
+        dot.style.background = s.colour;
+        var key = document.createElement('span');
+        key.className = 'cfg-swatch__key';
+        key.textContent = s.key;
+        chip.appendChild(dot);
+        chip.appendChild(key);
+        var custom = window.getGraphLabel ? window.getGraphLabel(s.key) : '';
+        if (custom) {
+          var lbl = document.createElement('span');
+          lbl.className = 'cfg-swatch__label';
+          lbl.textContent = custom;
+          chip.appendChild(lbl);
+        }
+        if (!s.visible) anyHidden = true;
+        wrap.appendChild(chip);
+      });
+      $('cfgSwatchNote').style.display = anyHidden ? '' : 'none';
+    }
+
+    function refresh() {
+      var isDup = (window.assayMode === 'duplicate');
+      var fileInput = $('csv_file');
+      var file = fileInput && fileInput.files && fileInput.files[0];
+      var plates = (window.csvBlocks && window.csvBlocks.length) || 0;
+      var customPerPlate = !isDup && $('customPerPlateToggle') && $('customPerPlateToggle').checked;
+      var pts = csvList('pseudotype_text');
+
+      // Layout + template for that layout
+      setText('cfgLayout', isDup ? 'Duplicate · 6 sections × 2' : 'Triplicate · 4 quadrants × 3');
+      var template = isDup ? CFG.dupTemplate : CFG.triTemplate;
+      setText('cfgTemplate', template || (isDup ? 'No duplicate template set' : 'No template selected'), !template);
+      $('cfgTemplate').classList.toggle('cfg-warn', !template);
+
+      // File + CSV mode
+      if (file) {
+        setText('cfgFile', file.name + (plates ? ' · ' + plates + ' plate' + (plates === 1 ? '' : 's') : ''));
+      } else {
+        setText('cfgFile', 'No file loaded', true);
+      }
+      var mode = ($('data_mode') && $('data_mode').value) || CFG.defaultMode;
+      var modeName = mode === 'data_only' ? 'Data Only' : 'Standard';
+      setText('cfgCsvMode', file ? modeName : modeName + ' (default)', !file);
+
+      // Pseudotypes
+      var ptText;
+      if (isDup) {
+        ptText = '1 per plate (fixed)';
+      } else if (customPerPlate) {
+        ptText = 'Custom per plate';
+      } else {
+        var n = $('num_pseudotypes') ? $('num_pseudotypes').value : '1';
+        ptText = (n === '2alt' ? '2 (alternating)' : n) + ' per plate';
+      }
+      if (pts.length && !customPerPlate) ptText += ' · ' + pts.length + ' named';
+      setText('cfgPseudotypes', ptText);
+
+      // Output filename — mirrors /process: title with spaces → "_", optional date
+      var title = ($('assay_title') ? $('assay_title').value : '').trim().replace(/ /g, '_');
+      var stamp = $('timestampToggle') && $('timestampToggle').checked;
+      var d = new Date();
+      var date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      var outName = (stamp ? title + '_' + date : title) + '.xlsx';
+      setText('cfgOutput', title ? outName : outName + '  (no assay title)', !title);
+
+      // Summary graph labels
+      var labelsOn = $('graphLabelsToggle') && $('graphLabelsToggle').checked;
+      setText('cfgLabels', labelsOn ? 'Custom' : 'Default', !labelsOn);
+
+      renderSwatches(isDup);
+
+      // Readiness — the things /process needs before it can run
+      var missing = [];
+      if (!file) missing.push('CSV file');
+      if (!isDup && !customPerPlate && !pts.length) missing.push('pseudotype');
+      if (isDup && !pts.length) missing.push('pseudotype');
+      if (!template) missing.push(isDup ? 'duplicate template' : 'template');
+      var status = $('cfgStatus');
+      status.textContent = missing.length ? 'Needs ' + missing.join(', ') : 'Ready to process';
+      status.classList.toggle('cfg-status--ok', !missing.length);
+      status.classList.toggle('cfg-status--warn', !!missing.length);
+    }
+
+    // Coalesce bursts of form events into one refresh per frame
+    var queued = false;
+    function schedule() {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () { queued = false; refresh(); });
+    }
+    window.refreshConfigCard = schedule;
+
+    ['input', 'change', 'click'].forEach(function (evt) {
+      document.addEventListener(evt, schedule, true);
+    });
+    document.addEventListener('assayModeChanged', schedule);
+    document.addEventListener('DOMContentLoaded', schedule);
+
+    // CSV loading finishes asynchronously and ends with window.renderPreview(),
+    // so refresh after every preview render too.
+    var origRender = window.renderPreview;
+    if (typeof origRender === 'function') {
+      window.renderPreview = function () {
+        var result = origRender.apply(this, arguments);
+        schedule();
+        return result;
+      };
+    }
+  })();
+  </script>
+
+  <style>
+  /* ── Current Configuration card ───────────────────────────── */
+  .cfg-card { overflow: hidden; }
+  .cfg-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    flex-wrap: wrap; padding: 0.55rem 1rem;
+  }
+  .cfg-head__title { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; font-weight: 600; }
+  .cfg-head__btn { font-size: 0.72rem; padding: 0.15rem 0.6rem; }
+  .cfg-status {
+    font-size: 0.7rem; font-weight: 600; padding: 0.12rem 0.55rem; border-radius: 999px;
+    border: 1px solid transparent; white-space: nowrap;
+  }
+  .cfg-status--ok {
+    color: var(--status-ok, #28a745);
+    background: var(--alert-success-bg, #f0f7f2); border-color: var(--alert-success-line, #a8c8b4);
+  }
+  .cfg-status--warn {
+    color: var(--warning, #b07d25);
+    background: var(--alert-warning-bg, #fdf6ec); border-color: var(--alert-warning-line, #d4bf98);
+  }
+
+  .cfg-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+  .cfg-panel {
+    padding: 0.85rem 1.1rem 0.95rem;
+    border-right: 1px solid var(--border, #dee2e6);
+    border-bottom: 1px solid var(--border, #dee2e6);
+    min-width: 0;
+  }
+  .cfg-panel:last-child { border-right: none; }
+  .cfg-panel__head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem;
+    margin-bottom: 0.55rem;
+  }
+  .cfg-panel__title {
+    font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.55px;
+    color: var(--text-dim, #8898aa);
+  }
+  .cfg-edit {
+    font-size: 0.7rem; font-weight: 600; color: var(--teal, #4a7a9b); text-decoration: none;
+  }
+  .cfg-edit:hover { text-decoration: underline; }
+  .cfg-group {
+    font-size: 0.68rem; font-weight: 600; color: var(--text-mid, #4a5568);
+    margin: 0.55rem 0 0.25rem;
+  }
+  .cfg-group:first-of-type { margin-top: 0; }
+
+  .cfg-list { margin: 0; }
+  .cfg-row {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem;
+    padding: 0.26rem 0; border-bottom: 1px dashed var(--border, #dee2e6);
+  }
+  .cfg-row:last-child { border-bottom: none; }
+  .cfg-row dt { font-size: 0.76rem; font-weight: 400; color: var(--text-mid, #4a5568); flex-shrink: 0; }
+  .cfg-row dd {
+    margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--text-primary, #1c2b3a);
+    text-align: right; min-width: 0;
+  }
+  .cfg-row--stack { flex-direction: column; align-items: stretch; gap: 0.05rem; }
+  .cfg-row--stack dd { text-align: left; }
+  .cfg-file { overflow-wrap: anywhere; }
+  .cfg-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem; }
+  .cfg-muted { color: var(--text-dim, #8898aa) !important; font-weight: 500 !important; }
+  .cfg-on { color: var(--status-ok, #28a745); }
+  .cfg-warn { color: var(--warning, #b07d25) !important; }
+
+  .cfg-preset { font-size: 0.76rem; color: var(--text-mid, #4a5568); margin-bottom: 0.55rem; }
+  .cfg-preset strong { color: var(--text-primary, #1c2b3a); }
+  .cfg-swatches { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .cfg-swatch {
+    display: inline-flex; align-items: center; gap: 0.35rem; max-width: 100%;
+    padding: 0.2rem 0.5rem 0.2rem 0.35rem; border-radius: 999px;
+    background: var(--bg-raised, #f0f2f5); border: 1px solid var(--border, #dee2e6);
+    font-size: 0.74rem;
+  }
+  .cfg-swatch--off { opacity: 0.4; }
+  .cfg-swatch__dot {
+    width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+  }
+  .cfg-swatch__key { font-weight: 700; color: var(--text-primary, #1c2b3a); }
+  .cfg-swatch__label {
+    color: var(--text-mid, #4a5568); font-style: italic;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9rem;
+  }
+  .cfg-note { font-size: 0.7rem; color: var(--text-dim, #8898aa); margin-top: 0.5rem; }
+
+  .cfg-dilutions {
+    display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+    padding: 0.6rem 1.1rem 0.7rem; background: var(--bg-raised, #f0f2f5);
+  }
+  .cfg-dil-list { display: flex; gap: 0.25rem; flex-wrap: wrap; align-items: center; }
+  .cfg-dil {
+    padding: 0.14rem 0.45rem; border-radius: var(--radius, 4px); white-space: nowrap;
+    font-size: 0.76rem; font-weight: 600; font-variant-numeric: tabular-nums;
+    background: var(--bg-surface, #fff); border: 1px solid var(--border-sharp, rgba(0,0,0,0.13));
+    color: var(--text-primary, #1c2b3a);
+  }
+  .cfg-dil--nsc {
+    color: var(--status-ok, #28a745);
+    background: var(--alert-success-bg, #f0f7f2); border-color: var(--alert-success-line, #a8c8b4);
+  }
+  .cfg-dil--nsc small { font-size: 0.62rem; opacity: 0.8; margin-left: 0.15rem; }
+
+  @media (max-width: 575.98px) {
+    .cfg-panel { border-right: none; }
+  }
+  </style>
 
 
 </div><!-- end container -->

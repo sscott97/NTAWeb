@@ -82,7 +82,7 @@
             {{ "%.1f"|format(pct) }}%
           </div>
           <div style="color: var(--text-mid, #666); font-size: 0.85rem; font-weight: 600; margin-top: 0.5rem;">Disagreements</div>
-          <div style="color: var(--text-dim, #888); font-size: 0.75rem; margin-top: 0.25rem;">CV &gt;{{ cv_threshold_pct }}%</div>
+          <div style="color: var(--text-dim, #888); font-size: 0.75rem; margin-top: 0.25rem;">CV &gt;{{ comparison_cv_threshold_pct }}%</div>
         </div>
       </div>
     </div>
@@ -132,7 +132,7 @@
   <div class="card mb-4">
     <div class="card-header d-flex align-items-center gap-2">
       <span style="font-weight: 600;">Mismatches</span>
-      <span style="font-size: 0.75rem; color: var(--text-dim, #888); margin-left: 0.25rem;">(CV &gt;{{ cv_threshold_pct }}%, sorted by CV)</span>
+      <span style="font-size: 0.75rem; color: var(--text-dim, #888); margin-left: 0.25rem;">(CV &gt;{{ comparison_cv_threshold_pct }}%, sorted by CV)</span>
     </div>
     <div class="card-body" style="padding: 0;">
       <div style="max-height: 360px; overflow-y: auto;">
@@ -156,7 +156,7 @@
               <td class="text-end">{{ "%.1f"|format(mismatch.IC50_Titre|float) }}</td>
               <td class="text-end" style="padding-right: 1rem;">
                 {% set cv = mismatch.CV_Percent|float %}
-                <span class="badge" style="background: {{ '#c0392b' if cv >= 2 * cv_threshold_pct|float else '#e74c3c' }};">
+                <span class="badge" style="background: {{ '#c0392b' if cv >= 2 * comparison_cv_threshold_pct|float else '#e74c3c' }};">
                   {{ "%.1f"|format(cv) }}
                 </span>
               </td>
@@ -233,13 +233,13 @@
         CV (%) = SD(NT50, IC50 Titre) / Mean(NT50, IC50 Titre) × 100
       </div>
       <p style="margin-bottom: 0.75rem;">
-        SD is the sample standard deviation of the two titres. A CV of 0% indicates perfect agreement, and the CV increases as the two methods diverge. Samples with a CV greater than {{ cv_threshold_pct }}% were classified as disagreements and flagged for review.
+        SD is the sample standard deviation of the two titres. A CV of 0% indicates perfect agreement, and the CV increases as the two methods diverge. Samples with a CV greater than {{ comparison_cv_threshold_pct }}% were classified as disagreements and flagged for review.
       </p>
       <p style="margin-bottom: 0.75rem;">
         Common causes of disagreement include incomplete or atypical curves, flat titrations where the sigmoid fit is poorly constrained, or edge cases where the neutralisation threshold falls outside the measured dilution range.
       </p>
       <p style="margin-bottom: 0;">
-        All samples with a CV greater than {{ cv_threshold_pct }}% are reported in the Mismatches table, sorted by CV. All data is available for download from the "Download Data Files" section above for further review and analysis.
+        All samples with a CV greater than {{ comparison_cv_threshold_pct }}% are reported in the Mismatches table, sorted by CV. All data is available for download from the "Download Data Files" section above for further review and analysis.
       </p>
 
     </div>

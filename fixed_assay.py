@@ -18,7 +18,7 @@ from io import BytesIO, StringIO
 from copy import copy
 
 from openpyxl import load_workbook
-from openpyxl.styles import Font, Alignment, Border, Side
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
 from nta_utils import detect_csv_mode, load_csv_blocks_standard
@@ -142,7 +142,8 @@ def _clean(v):
 
 def _safe_sheet_name(name, used):
     bad = '[]:*?/\\'
-    base = "".join(c for c in (name or "") if c not in bad).strip()[:31] or "Plate"
+    # Excel also rejects names that start or end with an apostrophe
+    base = "".join(c for c in (name or "") if c not in bad).strip().strip("'").strip()[:31] or "Plate"
     candidate, k = base, 2
     while candidate.lower() in used or candidate.lower() == "summary":
         suffix = f" ({k})"

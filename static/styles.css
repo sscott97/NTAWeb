@@ -129,8 +129,11 @@
   --pm-sample-bg:       #b6f0b2;
   --pm-sample-ink:      #0e3d0a;
   --pm-group-ink:       #1a2a3a;
+  --pm-error-bg:        #ffd4d1;                    /* sample ID that matched no custom format */
+  --pm-error-ink:       #7a1610;
+  --pm-error-edge:      #d93025;
 
-  --tint-mint-bg:       #f0f9f4;                    /* help page call-outs */
+  --tint-mint-bg:       #f0f9f4;                   /* help page call-outs */
   --tint-amber-bg:      #fff3cd;
   --tint-amber-line:    #ffc107;
   --tint-amber-ink:     #856404;
@@ -278,6 +281,9 @@
   --pm-sample-bg:       rgba(110, 210, 105, 0.20);
   --pm-sample-ink:      #aee5aa;
   --pm-group-ink:       #1a2a3a;      /* group wells are re-tinted in plate_mapper.html; this is the no-color-mix() fallback */
+  --pm-error-bg:        rgba(235, 90, 80, 0.26);
+  --pm-error-ink:       #ffb4ab;
+  --pm-error-edge:      #f0625a;
 
   --tint-mint-bg:       #1b2a22;
   --tint-amber-bg:      #2e2816;

@@ -64,12 +64,21 @@ if (assay_mode == "duplicate") {
   )
 }
 
-# Helper: read a single cell value from a sheet
-read_cell <- function(sheet_name, cell_ref) {
-  val <- tryCatch(
-    suppressMessages(read_excel(excel_file, sheet = sheet_name, range = cell_ref, col_names = FALSE)[[1]]),
-    error = function(e) NA
+# Helper: a label cell's value (e.g. "B3") from the sheet's label rows 3-4,
+# which are read once per sheet (as text) rather than one read_excel() per cell.
+read_label_block <- function(sheet_name) {
+  tryCatch(
+    suppressMessages(read_excel(excel_file, sheet = sheet_name, range = "A3:M4",
+                                col_names = FALSE, col_types = "text")),
+    error = function(e) NULL
   )
+}
+read_cell <- function(label_block, cell_ref) {
+  if (is.null(label_block)) return(NA_character_)
+  col <- match(gsub("[0-9]", "", cell_ref), LETTERS)
+  row <- as.integer(gsub("[A-Z]", "", cell_ref)) - 2
+  if (is.na(col) || col > ncol(label_block) || row < 1 || row > nrow(label_block)) return(NA_character_)
+  val <- label_block[[col]][row]
   if (length(val) == 0 || is.na(val) || trimws(as.character(val)) == "") return(NA_character_)
   return(trimws(as.character(val)))
 }
@@ -81,21 +90,20 @@ lod_upper_bounds <- c()  # A11 dilution values across plates
 
 for (sheet_name in plate_sheets) {
 
-  # Read dilution series from A5:A12 (8 rows)
-  dilutions <- tryCatch(
-    suppressMessages(read_excel(excel_file, sheet = sheet_name, range = "A5:A12", col_names = FALSE)[[1]]),
-    error = function(e) rep(NA_real_, 8)
+  # Dilution series (A5:A12) and full data block (B5:M12, 8 rows x 12 cols) in
+  # one read. readxl guesses types per column, so this matches separate reads.
+  plate_block <- tryCatch(
+    suppressMessages(read_excel(excel_file, sheet = sheet_name, range = "A5:M12", col_names = FALSE)),
+    error = function(e) NULL
   )
+  dilutions <- if (is.null(plate_block)) rep(NA_real_, 8) else plate_block[[1]]
   dilutions <- as.numeric(dilutions)
   lod_lower_bounds <- c(lod_lower_bounds, dilutions[1])  # A5  = lowest dilution
   lod_upper_bounds <- c(lod_upper_bounds, dilutions[7])  # A11 = highest dilution (A12 is NSC row)
 
-  # Read full data block B5:M12 (8 rows x 12 cols)
-  raw_block <- tryCatch(
-    suppressMessages(read_excel(excel_file, sheet = sheet_name, range = "B5:M12", col_names = FALSE)),
-    error = function(e) NULL
-  )
-  if (is.null(raw_block)) next
+  if (is.null(plate_block)) next
+  raw_block <- plate_block[, 2:13]
+  label_block <- read_label_block(sheet_name)
 
   # Coerce to numeric matrix
   data_matrix <- as.data.frame(lapply(raw_block, as.numeric))
@@ -104,8 +112,8 @@ for (sheet_name in plate_sheets) {
     quad      <- quad_defs[[qi]]
     quad_name <- quad$name
 
-    pt_val  <- read_cell(sheet_name, quad$pt_cell)
-    sid_val <- read_cell(sheet_name, quad$sid_cell)
+    pt_val  <- read_cell(label_block, quad$pt_cell)
+    sid_val <- read_cell(label_block, quad$sid_cell)
 
     # Skip unused quadrants (no pseudotype name)
     if (is.na(pt_val)) next

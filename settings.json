@@ -1,5 +1,5 @@
 {
-    "timestamp_in_filename": true,
+    "timestamp_in_filename": false,
     "presets": {
         "Default": {
             "Q1": "#ff7e79",
@@ -66,7 +66,7 @@
             "S6": "#aa3377"
         }
     },
-    "selected_preset": "Diverging",
+    "selected_preset": "default",
     "quadrants": {
         "Q1": true,
         "Q2": true,

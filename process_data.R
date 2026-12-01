@@ -38,6 +38,9 @@ if (length(args) >= 18 && !is.na(args[18]) && args[18] != "") {
   if (!is.list(custom_labels)) custom_labels <- list()
 }
 custom_legend_title <- if (length(args) >= 19 && !is.na(args[19])) trimws(args[19]) else ""
+# Optional: "true" = render the summary graph only (skip per-plate PNGs). Used by
+# on-demand regeneration, which only returns the summary graph.
+summary_only <- length(args) >= 20 && !is.na(args[20]) && tolower(args[20]) == "true"
 
 if (is.na(plot_title) || plot_title == "") {
   plot_title <- tools::file_path_sans_ext(basename(output_plot))
@@ -71,28 +74,41 @@ if (assay_mode == "duplicate") {
   section_flags <- c(Q1 = q1_flag, Q2 = q2_flag, Q3 = q3_flag, Q4 = q4_flag)
 }
 
+# Value of an Excel cell (e.g. "B3") from a block read starting at row 3, column A
+label_cell <- function(block, cell) {
+  if (is.null(block)) return(NA)
+  col <- match(gsub("[0-9]", "", cell), LETTERS)
+  row <- as.integer(gsub("[A-Z]", "", cell)) - 2
+  if (is.na(col) || col > ncol(block) || row < 1 || row > nrow(block)) return(NA)
+  block[[col]][row]
+}
+
 ####### FUNCTION TO PROCESS A SINGLE PLATE #######
 process_plate <- function(sheet_name) {
-  safe_read_cell <- function(range) {
-    val <- tryCatch(
-      suppressMessages(read_excel(excel_file, sheet = sheet_name, range = range, col_names = FALSE)[[1]]),
-      error = function(e) NA
-    )
+  # Label rows 3-4 are read once per sheet (as text) instead of one
+  # read_excel() call per label cell — each call re-opens the workbook.
+  label_block <- tryCatch(
+    suppressMessages(read_excel(excel_file, sheet = sheet_name, range = "A3:M4",
+                                col_names = FALSE, col_types = "text")),
+    error = function(e) NULL
+  )
+  safe_read_cell <- function(cell) {
+    val <- label_cell(label_block, cell)
     if (length(val) == 0 || is.na(val) || val == "") return(NA)
     return(val)
   }
 
-
-  dilutions <- suppressMessages(
-    read_excel(excel_file, sheet = sheet_name, range = "A5:A12", col_names = FALSE)[[1]]
+  # Dilutions (column A) and well data (B-M), rows 5-12, in one read. readxl
+  # guesses types per column, so this matches reading A5:A12 and B5:M12 apart.
+  plate_block <- suppressMessages(
+    read_excel(excel_file, sheet = sheet_name, range = "A5:M12", col_names = FALSE)
   )
+  dilutions <- plate_block[[1]]
 
   cat("📊 Dilutions read from", sheet_name, ":", paste(dilutions, collapse = ", "), "\n")
   cat("   NA values?", any(is.na(dilutions)), "\n")
 
-  data <- suppressMessages(
-    read_excel(excel_file, sheet = sheet_name, range = "B5:M12", col_names = FALSE)
-  )
+  data <- plate_block[, 2:13]
 
   data[] <- lapply(data, as.numeric)
 
@@ -234,7 +250,7 @@ summary_combined <- make_fixed_plot(summary_base, legend_width = 0.35, total_wid
 ggsave(output_plot, summary_combined, width = 12, height = 9, dpi = 96, limitsize = FALSE, bg = "white")
 
 ####### PER-PLATE PLOTS #######
-for (plate in plate_sheets) {
+for (plate in if (summary_only) character(0) else plate_sheets) {
   plate_data <- all_data[all_data$Plate == plate, ]
   if (nrow(plate_data) == 0) next
 

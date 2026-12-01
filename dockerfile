@@ -10,7 +10,7 @@ RUN apt-get update && \
 
 # Install R packages (including new ones for sigmoid fitting)
 RUN R -e "install.packages('pak', repos='https://cloud.r-project.org'); \
-    pak::pak(c('cowplot', 'ggplot2', 'readxl', 'dplyr', 'tidyr', 'tidyverse', 'minpack.lm'))"
+    pak::pak(c('cowplot', 'ggplot2', 'readxl', 'dplyr', 'tidyr', 'tidyverse', 'minpack.lm', 'plotly', 'jsonlite'))"
 
 # Set the working directory
 WORKDIR /app
@@ -25,5 +25,8 @@ COPY . .
 # Expose Flask port
 EXPOSE 10000
 
-# Run with gunicorn (2 workers, 300s timeout for long R scripts)
-CMD ["gunicorn", "--workers", "1", "--timeout", "300", "--bind", "0.0.0.0:10000", "app:app"]
+# Run with gunicorn: ONE worker process (results are held in that process's
+# memory, so they must not be split across workers) with 8 threads, so a long
+# R script (curve fitting, comparison) no longer blocks every other request.
+# 300s timeout for long R scripts.
+CMD ["gunicorn", "--workers", "1", "--threads", "8", "--timeout", "300", "--bind", "0.0.0.0:10000", "app:app"]

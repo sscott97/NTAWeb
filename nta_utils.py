@@ -1,16 +1,61 @@
 import os
+import copy
 import json
 import csv
 import math
 import statistics
 import logging
+import tempfile
+import threading
 import openpyxl
 from openpyxl.styles import Alignment, PatternFill, Font, Border, Side
 from openpyxl.utils import get_column_letter
-from openpyxl import load_workbook
+from openpyxl import load_workbook, Workbook
 from io import BytesIO
 
 logger = logging.getLogger("ntaweb")
+
+
+# ── Workbook targets ────────────────────────────────────────────────────────
+# The processing steps below accept either an open Workbook (modified in place,
+# the caller saves once at the end) or a path / BytesIO (loaded and saved by
+# the step itself, as before).
+
+def _open_wb(target):
+    if isinstance(target, Workbook):
+        return target
+    if isinstance(target, BytesIO):
+        target.seek(0)
+    return load_workbook(target)
+
+
+def _save_wb(wb, target):
+    if isinstance(target, Workbook):
+        return  # caller owns the workbook and saves it
+    if isinstance(target, BytesIO):
+        # Overwrite from the start and drop any leftover bytes from an
+        # earlier, longer save so the stream is always a clean xlsx.
+        target.seek(0)
+        wb.save(target)
+        target.truncate()
+    else:
+        wb.save(target)
+
+
+def write_json_atomic(path, data):
+    """Write JSON via a temp file + rename so a reader never sees a half-written file."""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".tmp_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=4)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -360,6 +405,9 @@ def process_csv_to_template(
 
     assay_mode – 'triplicate' (default) or 'duplicate'. Duplicate mode writes
     labels to 6 two-column sections (S1–S6) instead of 4 three-column quadrants.
+
+    output_path – path or BytesIO to save to, or None to skip saving. The
+    built Workbook is always returned so later steps can reuse it in memory.
     """
     if data_mode == "standard":
         blocks = load_csv_blocks_standard(csv_path)
@@ -434,13 +482,12 @@ def process_csv_to_template(
 
     wb.remove(template_sheet)
 
-    if isinstance(output_path, BytesIO):
-        wb.save(output_path)
-    else:
-        wb.save(output_path)
+    if output_path is not None:
+        _save_wb(wb, output_path)
+    return wb
 
 def extract_final_titres_openpyxl(output_path, assay_mode="triplicate"):
-    wb = load_workbook(output_path)
+    wb = _open_wb(output_path)
 
     if "Data Summary" in wb.sheetnames:
         wb.remove(wb["Data Summary"])
@@ -523,17 +570,13 @@ def extract_final_titres_openpyxl(output_path, assay_mode="triplicate"):
             if fill:
                 cell.fill = fill
 
-    if isinstance(output_path, BytesIO):
-        output_path.seek(0)
-        wb.save(output_path)
-    else:
-        wb.save(output_path)
+    _save_wb(wb, output_path)
 
     add_default_to_final_titres(output_path, assay_mode=assay_mode)
 
 
 def add_default_to_final_titres(output_path, assay_mode="triplicate"):
-    wb = openpyxl.load_workbook(output_path)
+    wb = _open_wb(output_path)
     summary = wb["Data Summary"]
     plate1 = wb["Plate1"]
 
@@ -577,20 +620,19 @@ def add_default_to_final_titres(output_path, assay_mode="triplicate"):
     for col in range(1, total_cols + 1):
         summary.column_dimensions[get_column_letter(col)].width = 15
 
-    if isinstance(output_path, BytesIO):
-        output_path.seek(0)
-        wb.save(output_path)
-    else:
-        wb.save(output_path)
+    _save_wb(wb, output_path)
 
 
 # ════════════════════════════════════════════════════════════════
 # Error Flagging — replicate coefficient of variation (CV) checks
 # ════════════════════════════════════════════════════════════════
 
-# Replicates (raw luminescence or titres) whose %CV exceeds this are flagged.
-# Also used for NT50 vs IC50 agreement on the Titre Comparison page.
-CV_THRESHOLD_PCT = 15.0
+# Linear results: replicates (raw luminescence or titres) whose %CV exceeds this
+# are flagged — the Errors sheet / error flagging and the titre discrepancies.
+CV_THRESHOLD_PCT = 50.0
+
+# Titre Comparison page: NT50 vs IC50 pairs whose %CV exceeds this are disagreements.
+COMPARISON_CV_THRESHOLD_PCT = 15.0
 
 # NSC plateau check: dilutions 6 & 7 are flagged when their mean exceeds the
 # NSC mean by more than this (log2 scale — 1.0 = 2-fold). Not CV-based.
@@ -703,7 +745,7 @@ def flag_triplicate_errors(output_path, assay_mode="triplicate"):
 
     Returns the number of errors found.
     """
-    wb = openpyxl.load_workbook(output_path)
+    wb = _open_wb(output_path)
 
     if "Errors" in wb.sheetnames:
         wb.remove(wb["Errors"])
@@ -878,11 +920,7 @@ def flag_triplicate_errors(output_path, assay_mode="triplicate"):
         cell.font = Font(italic=True, color="28A745")
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    if isinstance(output_path, BytesIO):
-        output_path.seek(0)
-        wb.save(output_path)
-    else:
-        wb.save(output_path)
+    _save_wb(wb, output_path)
 
     return error_count
 
@@ -892,26 +930,85 @@ def is_error_row(first_cell_value):
     return bool(first_cell_value) and not str(first_cell_value).startswith(NO_ERRORS_PREFIX)
 
 
-def count_errors_from_workbook(file_bytes):
+# ════════════════════════════════════════════════════════════════
+# Plate model — one read of a processed workbook for the analysis endpoints
+# ════════════════════════════════════════════════════════════════
+
+_GRID_FIRST_ROW = 3    # labels (rows 3–4), dilutions + luminescence (rows 5–12)
+_GRID_LAST_ROW = 12
+_GRID_LAST_COL = 13    # A–M
+_ERRORS_SHEET_COLS = 11
+
+
+class PlateGrid:
+    """Cell values of one Plate sheet, rows 3–12 × columns A–M, looked up by
+    Excel reference (e.g. "B3"). Cells outside that block read as None."""
+
+    __slots__ = ("_rows",)
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    def get(self, ref):
+        r, c = _parse_ref(ref)
+        r -= _GRID_FIRST_ROW
+        if 0 <= r < len(self._rows) and 0 <= c < _GRID_LAST_COL:
+            return self._rows[r][c]
+        return None
+
+    def __getitem__(self, ref):
+        return self.get(ref)
+
+
+_ref_cache = {}
+
+
+def _parse_ref(ref):
+    """'B3' → (3, 1): Excel row number and 0-based column index."""
+    hit = _ref_cache.get(ref)
+    if hit is None:
+        letters = ref.rstrip("0123456789")
+        col = 0
+        for ch in letters:
+            col = col * 26 + (ord(ch.upper()) - 64)
+        hit = _ref_cache[ref] = (int(ref[len(letters):]), col - 1)
+    return hit
+
+
+def read_plate_model(file_bytes):
     """
-    Count the number of error rows in the Errors sheet without modifying the file.
-    Returns (error_count, has_errors_sheet).
+    Read every value the analysis endpoints use from a processed workbook in a
+    single read-only pass. Values are the same as load_workbook(data_only=True)
+    gives, but the read is several times faster because only rows 3–12 of each
+    Plate sheet (and the Errors sheet) are parsed.
+
+    Returns {
+        "sheetnames":  workbook sheet order,
+        "plates":      {sheet_name: PlateGrid} for sheets starting with "Plate",
+        "errors_rows": list of 11-value tuples from Errors row 2 onwards,
+                       or None when there is no Errors sheet,
+    }
     """
+    wb = load_workbook(BytesIO(file_bytes), read_only=True, data_only=True)
     try:
-        wb = openpyxl.load_workbook(BytesIO(file_bytes), data_only=True)
-        if "Errors" not in wb.sheetnames:
-            return 0, False
+        plates = {}
+        for name in wb.sheetnames:
+            if not name.startswith("Plate"):
+                continue
+            rows = [list(r) for r in wb[name].iter_rows(
+                min_row=_GRID_FIRST_ROW, max_row=_GRID_LAST_ROW,
+                min_col=1, max_col=_GRID_LAST_COL, values_only=True)]
+            plates[name] = PlateGrid(rows)
 
-        ws = wb["Errors"]
-        # Count data rows (skip header row 1)
-        error_count = 0
-        for row in ws.iter_rows(min_row=2, max_row=ws.max_row, min_col=1, max_col=1):
-            if is_error_row(row[0].value):
-                error_count += 1
+        errors_rows = None
+        if "Errors" in wb.sheetnames:
+            errors_rows = list(wb["Errors"].iter_rows(
+                min_row=2, min_col=1, max_col=_ERRORS_SHEET_COLS, values_only=True))
 
-        return error_count, True
-    except Exception:
-        return 0, False
+        return {"sheetnames": list(wb.sheetnames), "plates": plates,
+                "errors_rows": errors_rows}
+    finally:
+        wb.close()
 
 
 _duplicate_template_path_cache: str | None = None
@@ -921,8 +1018,7 @@ def save_template_path(path, config_file=CONFIG_PATH):
     global _template_path_cache
     config = load_config()
     config["template_path"] = path
-    with open(config_file, "w") as f:
-        json.dump(config, f, indent=4)
+    write_json_atomic(config_file, config)
     _template_path_cache = path if os.path.exists(path) else None
 
 
@@ -942,8 +1038,7 @@ def save_duplicate_template_path(path, config_file=CONFIG_PATH):
     global _duplicate_template_path_cache
     config = load_config()
     config["duplicate_template_path"] = path
-    with open(config_file, "w") as f:
-        json.dump(config, f, indent=4)
+    write_json_atomic(config_file, config)
     _duplicate_template_path_cache = path if os.path.exists(path) else None
 
 
@@ -987,10 +1082,20 @@ DEFAULT_SETTINGS = {
 OBSOLETE_SETTINGS = ("outlier_threshold_log2", "comparison_disagreement_threshold")
 
 
+_settings_lock = threading.RLock()
+
+
 def load_settings():
+    """Return a private (deep) copy of the settings, so callers can modify the
+    result — nested presets included — without touching the shared cache."""
+    with _settings_lock:
+        return copy.deepcopy(_load_settings_cached())
+
+
+def _load_settings_cached():
     global _settings_cache
     if _settings_cache is not None:
-        return dict(_settings_cache)
+        return _settings_cache
     if os.path.exists(SETTINGS_PATH):
         with open(SETTINGS_PATH, "r") as f:
             settings = json.load(f)
@@ -998,7 +1103,7 @@ def load_settings():
         for key, value in DEFAULT_SETTINGS.items():
             if key not in settings:
                 settings[key] = value
-        # Migrate: drop fold-threshold settings replaced by the fixed 15% CV rule
+        # Migrate: drop fold-threshold settings replaced by the fixed CV rules
         for key in OBSOLETE_SETTINGS:
             settings.pop(key, None)
         # Migrate: ensure all presets have S5/S6 keys
@@ -1008,15 +1113,15 @@ def load_settings():
                 if k not in preset:
                     preset[k] = preset_defaults[k]
     else:
-        settings = DEFAULT_SETTINGS.copy()
+        settings = copy.deepcopy(DEFAULT_SETTINGS)
     _settings_cache = settings
-    return dict(_settings_cache)
+    return _settings_cache
 
 def save_settings(settings):
     global _settings_cache
-    with open(SETTINGS_PATH, "w") as f:
-        json.dump(settings, f, indent=4)
-    _settings_cache = dict(settings)
+    with _settings_lock:
+        write_json_atomic(SETTINGS_PATH, settings)
+        _settings_cache = copy.deepcopy(settings)
 
 
 def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path, assay_mode="triplicate"):
@@ -1024,17 +1129,9 @@ def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path, assay_mode="tripl
     Generate sigmoidData.csv from processed Excel workbook.
     assay_mode='duplicate' uses 6 two-column sections (S1–S6).
     """
-    import tempfile
-
     if isinstance(excel_path_or_bytes, BytesIO):
         excel_path_or_bytes.seek(0)
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp:
-            tmp.write(excel_path_or_bytes.read())
-            temp_path = tmp.name
-        wb = load_workbook(temp_path)
-        os.remove(temp_path)
-    else:
-        wb = load_workbook(excel_path_or_bytes)
+    wb = load_workbook(excel_path_or_bytes)
 
     section_defs = get_section_defs(assay_mode)
     all_rows = []
@@ -1153,44 +1250,4 @@ def generate_sigmoid_csv(excel_path_or_bytes, output_csv_path, assay_mode="tripl
         debug_str = "\n".join(debug_info)
         raise ValueError(f"No valid data found in Plate sheets to generate sigmoid CSV.\n\nDebug info:\n{debug_str}")
 
-    return output_csv_path
-
-
-
-def extract_nt50_titres_to_csv(excel_path, output_csv_path):
-    """
-    Directly reads the source values from Plate sheets (C21, F21, I21, L21)
-    and saves them to a CSV so R doesn't have to deal with Excel formulas.
-    """
-    from openpyxl import load_workbook
-    import csv
-
-    wb = load_workbook(excel_path, data_only=True)
-    
-    nt50_avg_cells = ["C21", "F21", "I21", "L21"]
-    pseudotype_cells = ["B3", "E3", "H3", "K3"]
-    sample_id_cells = ["B4", "E4", "H4", "K4"]
-
-    data_for_r = []
-
-    for sheet_name in wb.sheetnames:
-        if not sheet_name.startswith("Plate"):
-            continue
-        
-        ws = wb[sheet_name]
-        
-        for i in range(4):
-            pt_val = ws[pseudotype_cells[i]].value
-            if pt_val and str(pt_val).strip():
-                data_for_r.append({
-                    'Pseudotype': str(pt_val).strip(),
-                    'Sample_ID': str(ws[sample_id_cells[i]].value or "Unlabelled").strip(),
-                    'NT50': ws[nt50_avg_cells[i]].value
-                })
-
-    with open(output_csv_path, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=['Pseudotype', 'Sample_ID', 'NT50'])
-        writer.writeheader()
-        writer.writerows(data_for_r)
-    
     return output_csv_path

@@ -1,8 +1,10 @@
-from flask import Flask, render_template, request, redirect, url_for, send_file, flash, jsonify, send_from_directory, session
+from flask import Flask, render_template, request, redirect, url_for, send_file, flash, jsonify, session
 import os
+import csv as py_csv
 import uuid
 import json
 import logging
+import shutil
 import subprocess
 import threading
 import time
@@ -21,12 +23,9 @@ from openpyxl.drawing.line import LineProperties
 from openpyxl.utils import get_column_letter
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
 from openpyxl.formatting.rule import ColorScaleRule, CellIsRule
-from PIL import Image as PILImage
-
-
 from nta_utils import (
     process_csv_to_template,
-    extract_final_titres_openpyxl as extract_final_titres_xlwings,
+    extract_final_titres_openpyxl,
     save_template_path,
     load_template_path,
     save_duplicate_template_path,
@@ -35,19 +34,88 @@ from nta_utils import (
     save_settings,
     generate_sigmoid_csv,
     flag_triplicate_errors,
-    count_errors_from_workbook,
     is_error_row,
     validate_csv_mode,
+    read_plate_model,
+    write_json_atomic,
     DEFAULT_SETTINGS,
     get_section_defs,
     compute_cv_pct,
     compute_replicate_titre,
     CV_THRESHOLD_PCT,
+    COMPARISON_CV_THRESHOLD_PCT,
     NSC_PLATEAU_THRESHOLD_LOG2,
     NSC_FOLD_SUFFIX,
 )
 
-in_memory_files = {}  # Key: UUID, Value: BytesIO
+
+class ResultStore(dict):
+    """
+    In-memory store for processed results (Excel bytes, plots, fitting and
+    comparison outputs), keyed by UUID.
+
+    Entries not accessed for RESULT_TTL_SECONDS are evicted, and the store is
+    capped at RESULT_MAX_ENTRIES (least-recently-used go first), so memory no
+    longer grows for as long as the server runs. Routes already handle a
+    missing ID by redirecting with "Results not found".
+    """
+
+    def __init__(self, ttl_seconds, max_entries):
+        super().__init__()
+        self.ttl = ttl_seconds
+        self.max_entries = max_entries
+        self._last_access = {}
+        self._lock = threading.RLock()
+
+    def _touch(self, key):
+        self._last_access[key] = time.time()
+
+    def __setitem__(self, key, value):
+        with self._lock:
+            super().__setitem__(key, value)
+            self._touch(key)
+            self._evict()
+
+    def __getitem__(self, key):
+        value = super().__getitem__(key)
+        self._touch(key)
+        return value
+
+    def get(self, key, default=None):
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __delitem__(self, key):
+        with self._lock:
+            super().__delitem__(key)
+            self._last_access.pop(key, None)
+
+    def pop(self, key, *default):
+        with self._lock:
+            self._last_access.pop(key, None)
+            return super().pop(key, *default)
+
+    def _evict(self):
+        now = time.time()
+        expired = [k for k, t in list(self._last_access.items()) if now - t > self.ttl]
+        for k in expired:
+            self.pop(k, None)
+        overflow = len(self) - self.max_entries
+        if overflow > 0:
+            oldest = sorted(self._last_access.items(), key=lambda kv: kv[1])[:overflow]
+            for k, _ in oldest:
+                self.pop(k, None)
+        if expired or overflow > 0:
+            logger.info("STORE    evicted %d expired / %d over-cap entr(ies); %d kept",
+                        len(expired), max(overflow, 0), len(self))
+
+
+RESULT_TTL_SECONDS = 12 * 60 * 60   # results stay available for 12 h after last use
+RESULT_MAX_ENTRIES = 300            # hard cap across processed files, fits and comparisons
+
+in_memory_files = ResultStore(RESULT_TTL_SECONDS, RESULT_MAX_ENTRIES)
 
 app = Flask(__name__)
 app.secret_key = "your-secret-key"
@@ -60,8 +128,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("ntaweb")
 
-# Fixed replicate / method-agreement threshold, shown in templates as e.g. "15"
+# Fixed thresholds, shown in templates as e.g. "50" / "15":
+# replicate CV on the Linear results, NT50 vs IC50 agreement on the Titre Comparison
 app.jinja_env.globals["cv_threshold_pct"] = f"{CV_THRESHOLD_PCT:g}"
+app.jinja_env.globals["comparison_cv_threshold_pct"] = f"{COMPARISON_CV_THRESHOLD_PCT:g}"
 
 
 
@@ -85,19 +155,50 @@ def save_timestamp_setting():
     save_settings(settings)
     return jsonify({"status": "ok"})
 
+_BUILTIN_TEMPLATES = {
+    "NTA Template (dil 50-36450)": "excel_templates/NTA_Template.xlsx",
+    "Measles Template (dil 32-65536)": "excel_templates/Measles_NTA_Template.xlsx",
+    "Backup NTA Template": "excel_templates/Backup_NTA_Template.xlsx",
+}
+
+
+def _available_templates(settings):
+    """Built-in templates plus user-created ones whose file still exists."""
+    templates = dict(_BUILTIN_TEMPLATES)
+    for name, path in settings.get("custom_templates", {}).items():
+        if os.path.exists(path):
+            templates[name] = path
+    return templates
+
+
+def _save_uploaded_template(file, prefix):
+    """Save an uploaded .xlsx into excel_templates/ under a unique name.
+    Returns the saved path, or None if no valid .xlsx was given."""
+    if not (file and file.filename.endswith(".xlsx")):
+        return None
+    os.makedirs("excel_templates", exist_ok=True)
+    filepath = os.path.join("excel_templates", f"{prefix}_{uuid.uuid4().hex}.xlsx")
+    file.save(filepath)
+    return filepath
+
+
+def _apply_template_selection(form, files, settings):
+    """Select a listed template, or else save an uploaded one, as the default."""
+    templates = _available_templates(settings)
+    selected_key = form.get("default_template_select")
+    if selected_key in templates:
+        save_template_path(templates[selected_key])
+    else:
+        filepath = _save_uploaded_template(files.get("template_file"), "template")
+        if filepath:
+            save_template_path(filepath)
+    return templates
+
+
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     current_settings = load_settings()
-
-    default_templates = {
-        "NTA Template (dil 50-36450)": "excel_templates/NTA_Template.xlsx",
-        "Measles Template (dil 32-65536)": "excel_templates/Measles_NTA_Template.xlsx",
-        "Backup NTA Template": "excel_templates/Backup_NTA_Template.xlsx",
-    }
-    # Append user-created templates (only if the file still exists)
-    for name, path in current_settings.get("custom_templates", {}).items():
-        if os.path.exists(path):
-            default_templates[name] = path
+    default_templates = _available_templates(current_settings)
 
     try:
         current_template_path = load_template_path()
@@ -105,18 +206,7 @@ def settings():
         current_template_path = None
 
     if request.method == "POST":
-        selected_template_key = request.form.get("default_template_select")
-        if selected_template_key in default_templates:
-            selected_template_path = default_templates[selected_template_key]
-            save_template_path(selected_template_path)
-        else:
-            file = request.files.get("template_file")
-            if file and file.filename.endswith(".xlsx"):
-                filename = f"template_{uuid.uuid4().hex}.xlsx"
-                filepath = os.path.join("excel_templates", filename)
-                os.makedirs("excel_templates", exist_ok=True)
-                file.save(filepath)
-                save_template_path(filepath)
+        _apply_template_selection(request.form, request.files, current_settings)
 
         timestamp_flag = request.form.get("timestamp_in_filename") == "on"
         error_flagging_flag = request.form.get("error_flagging") == "on"
@@ -166,28 +256,7 @@ def reset_settings():
 @app.route("/save_template_selection", methods=["POST"])
 def save_template_selection():
     """Lightweight endpoint for the template selector + upload only."""
-    current_settings = load_settings()
-    default_templates = {
-        "NTA Template (dil 50-36450)": "excel_templates/NTA_Template.xlsx",
-        "Measles Template (dil 32-65536)": "excel_templates/Measles_NTA_Template.xlsx",
-        "Backup NTA Template": "excel_templates/Backup_NTA_Template.xlsx",
-    }
-    for name, path in current_settings.get("custom_templates", {}).items():
-        if os.path.exists(path):
-            default_templates[name] = path
-
-    selected_key = request.form.get("default_template_select")
-    if selected_key in default_templates:
-        save_template_path(default_templates[selected_key])
-    else:
-        file = request.files.get("template_file")
-        if file and file.filename.endswith(".xlsx"):
-            filename = f"template_{uuid.uuid4().hex}.xlsx"
-            filepath = os.path.join("excel_templates", filename)
-            os.makedirs("excel_templates", exist_ok=True)
-            file.save(filepath)
-            save_template_path(filepath)
-
+    _apply_template_selection(request.form, request.files, load_settings())
     flash("Template saved.", "success")
     return redirect(url_for("settings"))
 
@@ -195,12 +264,9 @@ def save_template_selection():
 @app.route("/save_duplicate_template", methods=["POST"])
 def save_duplicate_template():
     """Save the duplicate assay Excel template."""
-    file = request.files.get("duplicate_template_file")
-    if file and file.filename.endswith(".xlsx"):
-        filename = f"duplicate_template_{uuid.uuid4().hex}.xlsx"
-        filepath = os.path.join("excel_templates", filename)
-        os.makedirs("excel_templates", exist_ok=True)
-        file.save(filepath)
+    filepath = _save_uploaded_template(request.files.get("duplicate_template_file"),
+                                       "duplicate_template")
+    if filepath:
         save_duplicate_template_path(filepath)
         flash("Duplicate template saved.", "success")
     else:
@@ -219,8 +285,13 @@ def download_duplicate_template():
                      download_name=os.path.basename(path))
 
 
-def _run_r_in_background(file_id, excel_path, output_plot_path, r_cmd):
-    """Run process_data.R in a background thread, then embed plots into the stored Excel."""
+def _run_r_in_background(file_id, work_dir, r_cmd, plot_key, plots_event):
+    """Run process_data.R in a background thread, then embed plots into the stored Excel.
+
+    work_dir is private to this run: R writes the summary and per-plate PNGs
+    there, so concurrent runs can never read or delete each other's plots.
+    """
+    output_plot_path = r_cmd[3]
     try:
         subprocess.run(r_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         logger.info("R SCRIPT (background) complete for %s", file_id)
@@ -235,23 +306,19 @@ def _run_r_in_background(file_id, excel_path, output_plot_path, r_cmd):
             ws_summary = wb.create_sheet("Summary Plots")
             ws_summary.add_image(XLImage(output_plot_path), "A1")
 
-            plate_dir = os.path.dirname(output_plot_path)
             _plates_embedded = 0
             plate_plots = {}
             for sheet_name in wb.sheetnames:
                 if not sheet_name.startswith("Plate"):
                     continue
-                plate_png = os.path.join(plate_dir, f"{sheet_name}.png")
+                plate_png = os.path.join(work_dir, f"{sheet_name}.png")
                 if os.path.exists(plate_png):
                     # Store PNG bytes for in-browser viewing
                     with open(plate_png, "rb") as _f:
                         plate_plots[sheet_name] = _f.read()
-                    ws_plate = wb[sheet_name]
-                    temp_png = os.path.join(plate_dir, f"temp_{sheet_name}.png")
-                    PILImage.open(plate_png).save(temp_png, "PNG")
-                    img_plate = XLImage(temp_png)
+                    img_plate = XLImage(plate_png)
                     img_plate.anchor = "B33"
-                    ws_plate.add_image(img_plate)
+                    wb[sheet_name].add_image(img_plate)
                     _plates_embedded += 1
             logger.info("IMAGES   (background) %d plate PNG(s) embedded", _plates_embedded)
 
@@ -260,28 +327,69 @@ def _run_r_in_background(file_id, excel_path, output_plot_path, r_cmd):
             file_info["data"] = out.getvalue()
             file_info["summary_plot"] = summary_plot_bytes
             file_info["plate_plots"] = plate_plots
+            # Same R arguments as an on-demand regenerate → reuse this PNG for it
+            _cache_put(file_info.setdefault("_summary_plot_cache", {}), plot_key,
+                       summary_plot_bytes, _SUMMARY_PLOT_CACHE_MAX)
             file_info["plots_ready"] = True
             logger.info("PLOTS    stored for %s", file_id)
     except Exception:
         logger.exception("R SCRIPT (background) failed for %s", file_id)
-        if file_id in in_memory_files:
-            in_memory_files[file_id]["plots_ready"] = True  # stop polling, fall back to on-demand
+        file_info = in_memory_files.get(file_id)
+        if file_info:
+            file_info["plots_ready"] = True  # stop polling, fall back to on-demand
     finally:
-        try:
-            os.remove(excel_path)
-        except OSError:
-            pass
-        try:
-            os.remove(output_plot_path)
-        except OSError:
-            pass
-        plate_dir = os.path.dirname(output_plot_path)
-        for f in os.listdir(plate_dir):
-            if f.endswith(".png"):
-                try:
-                    os.remove(os.path.join(plate_dir, f))
-                except OSError:
-                    pass
+        shutil.rmtree(work_dir, ignore_errors=True)
+        plots_event.set()
+
+
+# ── Summary graph (process_data.R) helpers ──────────────────────────────────
+
+DEFAULT_SECTION_COLOURS = dict(DEFAULT_SETTINGS["presets"]["default"])  # Q1–Q4, S5, S6
+
+_SUMMARY_PLOT_CACHE_MAX = 8    # regenerated summary graphs kept per file
+_SIGMOID_PLOT_CACHE_MAX = 8    # sigmoid filter variants kept per fitting
+
+
+def _cache_put(cache, key, value, limit):
+    """Insert into a small dict cache, dropping the oldest entries beyond limit."""
+    cache.pop(key, None)
+    cache[key] = value
+    while len(cache) > limit:
+        cache.pop(next(iter(cache)))
+
+
+def _resolve_colours(settings, preset_name=None):
+    """Section colours from the named preset if it exists, else the active preset,
+    with any missing keys filled from the defaults."""
+    presets = settings.get("presets", {})
+    if preset_name and preset_name in presets:
+        colours = presets[preset_name]
+    else:
+        colours = presets.get(settings.get("selected_preset", None), DEFAULT_SECTION_COLOURS)
+    return {k: colours.get(k, v) for k, v in DEFAULT_SECTION_COLOURS.items()}
+
+
+def _summary_plot_args(settings, colours, sec_flags, assay_layout, plot_title,
+                       graph_labels, legend_title):
+    """process_data.R arguments that follow the input/output paths. The tuple of
+    these is also the cache key for the resulting summary PNG."""
+    return [
+        str(settings.get("timestamp_in_filename", True)).lower(),
+        colours["Q1"], colours["Q2"], colours["Q3"], colours["Q4"],
+        plot_title,
+        sec_flags[0], sec_flags[1], sec_flags[2], sec_flags[3],
+        assay_layout,
+        sec_flags[4], sec_flags[5],
+        colours["S5"], colours["S6"],
+        json.dumps(graph_labels or {}), legend_title or "",
+    ]
+
+
+def _write_temp(work_dir, name, data):
+    path = os.path.join(work_dir, name)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
 
 
 _GRAPH_LABEL_KEYS = ("Q1", "Q2", "Q3", "Q4", "S1", "S2", "S3", "S4", "S5", "S6")
@@ -383,11 +491,11 @@ def process():
 
     _proc_start = time.time()
     _t = time.time()
-    output_bytes = BytesIO()
-    process_csv_to_template(
+    # All steps work on one in-memory Workbook; it is saved once at the end.
+    wb = process_csv_to_template(
         csv_path=csv_bytes,
         template_path=template_path,
-        output_path=output_bytes,
+        output_path=None,
         num_pseudotypes=num_pseudotypes,
         pseudotype_texts=pseudotypes,
         assay_title_text=assay_title,
@@ -399,81 +507,59 @@ def process():
     logger.info("EXCEL    workbook built in %.1fs", time.time() - _t)
 
     _t = time.time()
-    extract_final_titres_xlwings(output_bytes, assay_mode=assay_layout)
-
-    from nta_utils import add_default_to_final_titres
-    add_default_to_final_titres(output_bytes, assay_mode=assay_layout)
+    extract_final_titres_openpyxl(wb, assay_mode=assay_layout)  # also applies ≤/≥ defaults
     logger.info("EXTRACT  final titres written in %.1fs", time.time() - _t)
 
     # ── Error flagging (if enabled in settings) ──
     if settings.get("error_flagging", False):
         _t = time.time()
-        flag_triplicate_errors(output_bytes, assay_mode=assay_layout)
-        from nta_utils import count_errors_from_workbook
-        _err_count, _ = count_errors_from_workbook(output_bytes.getvalue())
+        _err_count = flag_triplicate_errors(wb, assay_mode=assay_layout)
         logger.info("FLAGS    error flagging complete in %.1fs (%d flagged)", time.time() - _t, _err_count)
     else:
         logger.info("FLAGS    disabled")
 
+    _t = time.time()
+    output_bytes = BytesIO()
+    wb.save(output_bytes)
+    excel_bytes = output_bytes.getvalue()
+    logger.info("SAVE     workbook saved in %.1fs", time.time() - _t)
+
     # Store Excel immediately (no plots yet) so we can respond without waiting for R
     file_id = uuid.uuid4().hex
+    plots_event = threading.Event()
     in_memory_files[file_id] = {
-        "data": output_bytes.getvalue(),
+        "data": excel_bytes,
         "name": filename,
         "summary_plot": None,
         "plots_ready": False,
+        "plots_event": plots_event,
         "assay_layout": assay_layout,
         "graph_labels": graph_labels,
         "graph_legend_title": graph_legend_title,
     }
     session["file_id"] = file_id
 
-    # Build R command args \u2014 R runs in background so temp files must persist until it finishes
-    r_script = os.path.join(os.getcwd(), "process_data.R")
-    presets = settings.get("presets", {})
-    active_preset_name = settings.get("selected_preset", None)
-    default_colours = {"Q1": "#ff7e79", "Q2": "#ffd479", "Q3": "#009193", "Q4": "#d783ff", "S5": "#6aa84f", "S6": "#c27ba0"}
-    colours = presets.get(active_preset_name, default_colours)
-
-    q1_colour = colours.get("Q1", default_colours["Q1"])
-    q2_colour = colours.get("Q2", default_colours["Q2"])
-    q3_colour = colours.get("Q3", default_colours["Q3"])
-    q4_colour = colours.get("Q4", default_colours["Q4"])
-    s5_colour = colours.get("S5", default_colours["S5"])
-    s6_colour = colours.get("S6", default_colours["S6"])
-
+    # Build R command args — R runs in background, in a private temp dir that
+    # the background thread removes when it finishes.
     quadrants = settings.get("quadrants", {"Q1": True, "Q2": True, "Q3": True, "Q4": True})
-    q1_flag = str(quadrants.get("Q1", True)).lower()
-    q2_flag = str(quadrants.get("Q2", True)).lower()
-    q3_flag = str(quadrants.get("Q3", True)).lower()
-    q4_flag = str(quadrants.get("Q4", True)).lower()
+    sec_flags = [str(quadrants.get(k, True)).lower() for k in ("Q1", "Q2", "Q3", "Q4")]
+    sec_flags += ["true", "true"]   # s5_flag, s6_flag (always on for initial render)
 
-    plot_title = os.path.splitext(filename)[0]
+    plot_args = _summary_plot_args(
+        settings, _resolve_colours(settings), sec_flags, assay_layout,
+        os.path.splitext(filename)[0], graph_labels, graph_legend_title,
+    )
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp_excel:
-        tmp_excel.write(output_bytes.getvalue())
-        excel_path = tmp_excel.name
-
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp_png:
-        output_plot_path = tmp_png.name
-
-    r_cmd = [
-        "Rscript", r_script,
-        excel_path, output_plot_path,
-        str(settings.get("timestamp_in_filename", True)).lower(),
-        q1_colour, q2_colour, q3_colour, q4_colour,
-        plot_title,
-        q1_flag, q2_flag, q3_flag, q4_flag,
-        assay_layout,
-        "true", "true",   # s5_flag, s6_flag (always on for initial render)
-        s5_colour, s6_colour,
-        json.dumps(graph_labels), graph_legend_title,
-    ]
+    work_dir = tempfile.mkdtemp(prefix="ntaplots_")
+    excel_path = _write_temp(work_dir, "input.xlsx", excel_bytes)
+    output_plot_path = os.path.join(work_dir, "summary.png")
+    r_cmd = ["Rscript", os.path.join(os.getcwd(), "process_data.R"),
+             excel_path, output_plot_path] + plot_args
 
     logger.info("R SCRIPT launching in background for %s", file_id)
     threading.Thread(
         target=_run_r_in_background,
-        args=(file_id, excel_path, output_plot_path, r_cmd),
+        args=(file_id, work_dir, r_cmd, tuple(plot_args), plots_event),
         daemon=True,
     ).start()
 
@@ -528,6 +614,56 @@ def linear_results(file_id):
     )
 
 
+def _file_lock(file_info):
+    """Per-result re-entrant lock, so parallel requests from one page compute
+    a cached value once instead of racing to compute it several times."""
+    return file_info.setdefault("_lock", threading.RLock())
+
+
+def _get_plate_model(file_info):
+    """Cached single-pass read of the processed workbook (see read_plate_model).
+
+    The background plot thread later swaps file_info["data"] for a copy with
+    images embedded, but cell values are unchanged, so the cache stays valid.
+    """
+    model = file_info.get("_plate_model")
+    if model is None:
+        with _file_lock(file_info):
+            model = file_info.get("_plate_model")
+            if model is None:
+                _t = time.time()
+                model = read_plate_model(file_info["data"])
+                file_info["_plate_model"] = model
+                logger.info("MODEL    workbook read in %.3fs", time.time() - _t)
+    return model
+
+
+def _get_boxplot_raw(file_info, threshold):
+    """Cached raw box-plot entries for NT50 / NT90 (threshold 50 or 90)."""
+    key = str(threshold)
+    bp_cache = file_info.setdefault("boxplot_cache", {})
+    if key not in bp_cache:
+        with _file_lock(file_info):
+            if key not in bp_cache:
+                _t = time.time()
+                data = _compute_boxplot_data(
+                    file_info["data"], int(threshold),
+                    assay_mode=file_info.get("assay_layout", "triplicate"),
+                    model=_get_plate_model(file_info),
+                )
+                bp_cache[key] = {"titre_label": f"NT{threshold}", "data": data}
+                logger.info("BOXPLOT  NT%s — computed in %.3fs", key, time.time() - _t)
+    return bp_cache[key]["data"]
+
+
+def _plate_sheet_names(model, numbered_only=False):
+    """Plate sheets in workbook order (numbered_only: only names like 'Plate12')."""
+    names = [s for s in model["sheetnames"] if s.startswith("Plate")]
+    if numbered_only:
+        names = [s for s in names if re.match(r"^Plate\d+$", s)]
+    return names
+
+
 @app.route("/linear_summary/<file_id>")
 def linear_summary_data(file_id):
     """JSON API returning plate/pseudotype/sample/titre counts for Data Summary card."""
@@ -541,24 +677,22 @@ def linear_summary_data(file_id):
         if "_summary_cache" in file_info:
             return jsonify(file_info["_summary_cache"])
 
-        file_bytes = file_info["data"]
-        wb = load_workbook(BytesIO(file_bytes), data_only=True)
-
-        plate_sheets = [s for s in wb.sheetnames if s.startswith("Plate")]
+        model = _get_plate_model(file_info)
+        plate_sheets = _plate_sheet_names(model)
 
         # Only count plates that contain actual numeric well data (B5:M12).
         # This excludes any extra/blank plates the plate reader appended.
-        def _plate_has_data(ws):
+        def _plate_has_data(grid):
             for row in range(5, 13):
                 for col in ['B','C','D','E','F','G','H','I','J','K','L','M']:
                     try:
-                        float(ws[f'{col}{row}'].value)
+                        float(grid[f'{col}{row}'])
                         return True
                     except (ValueError, TypeError):
                         pass
             return False
 
-        num_plates = sum(1 for s in plate_sheets if _plate_has_data(wb[s]))
+        num_plates = sum(1 for s in plate_sheets if _plate_has_data(model["plates"][s]))
 
         assay_layout = file_info.get("assay_layout", "triplicate")
         section_defs = get_section_defs(assay_layout)
@@ -570,10 +704,10 @@ def linear_summary_data(file_id):
         all_labelled = True
 
         for sheet_name in plate_sheets:
-            ws = wb[sheet_name]
+            grid = model["plates"][sheet_name]
             for sd in section_defs:
-                pt_val = ws[sd["pt_cell"]].value
-                sid_val = ws[sd["sid_cell"]].value
+                pt_val = grid[sd["pt_cell"]]
+                sid_val = grid[sd["sid_cell"]]
                 if pt_val and str(pt_val).strip():
                     pseudotypes.add(str(pt_val).strip())
                     num_quadrants += 1
@@ -594,24 +728,17 @@ def linear_summary_data(file_id):
             label_status = "unlabelled"
 
         # Count flagged errors (if Errors sheet exists)
-        error_count, has_errors_sheet = count_errors_from_workbook(file_bytes)
+        errors_rows = model["errors_rows"]
+        has_errors_sheet = errors_rows is not None
+        error_count = sum(1 for r in errors_rows if is_error_row(r[0])) if has_errors_sheet else 0
 
         # Count titre discrepancies (replicate CV above threshold, or ≥1 replicate
         # outside the dilution range)
         disc_nt50 = 0
         disc_nt90 = 0
         try:
-            for threshold, attr in [(50, "nt50"), (90, "nt90")]:
-                bp_key = str(threshold)
-                bp_cache = file_info.get("boxplot_cache", {})
-                if bp_key in bp_cache:
-                    raw_grouped = bp_cache[bp_key]["data"]
-                else:
-                    raw_grouped = _compute_boxplot_data(file_bytes, threshold, assay_mode=assay_layout)
-                    file_info.setdefault("boxplot_cache", {})[bp_key] = {
-                        "titre_label": f"NT{threshold}",
-                        "data": raw_grouped,
-                    }
+            for threshold in (50, 90):
+                raw_grouped = _get_boxplot_raw(file_info, threshold)
                 count = sum(1 for entries in raw_grouped.values() for e in entries
                            if _is_titre_discrepancy(e))
                 if threshold == 50:
@@ -652,16 +779,13 @@ def flagged_errors_data(file_id):
         if "_errors_cache" in file_info:
             return jsonify(file_info["_errors_cache"])
 
-        file_bytes = file_info["data"]
-        wb = load_workbook(BytesIO(file_bytes), data_only=True)
-
-        if "Errors" not in wb.sheetnames:
+        errors_rows = _get_plate_model(file_info)["errors_rows"]
+        if errors_rows is None:
             return jsonify({"status": "success", "errors": [], "total": 0})
 
-        ws = wb["Errors"]
         plateau_fold_limit = 2 ** NSC_PLATEAU_THRESHOLD_LOG2
         rows = []
-        for row in ws.iter_rows(min_row=2, max_row=ws.max_row, values_only=True):
+        for row in errors_rows:
             if not is_error_row(row[0]):
                 continue
             # Last column: %CV for replicate rows, "<fold>× NSC" for NSC Plateau rows.
@@ -725,9 +849,6 @@ def titre_discrepancies(file_id):
         if "_discrepancies_cache" in file_info:
             return jsonify(file_info["_discrepancies_cache"])
 
-        file_bytes = file_info["data"]
-        assay_layout = file_info.get("assay_layout", "triplicate")
-
         def _fmt(val):
             if val is None:
                 return "?"
@@ -736,16 +857,7 @@ def titre_discrepancies(file_id):
         result = {"status": "success", "cv_threshold": CV_THRESHOLD_PCT, "nt50": [], "nt90": []}
 
         for threshold, key in [(90, "nt90"), (50, "nt50")]:
-            bp_key = str(threshold)
-            bp_cache = file_info.get("boxplot_cache", {})
-            if bp_key in bp_cache:
-                raw_grouped = bp_cache[bp_key]["data"]
-            else:
-                raw_grouped = _compute_boxplot_data(file_bytes, threshold, assay_mode=assay_layout)
-                file_info.setdefault("boxplot_cache", {})[bp_key] = {
-                    "titre_label": f"NT{threshold}",
-                    "data": raw_grouped,
-                }
+            raw_grouped = _get_boxplot_raw(file_info, threshold)
 
             for pseudotype, entries in raw_grouped.items():
                 for e in entries:
@@ -783,7 +895,7 @@ def titre_discrepancies(file_id):
         return jsonify({"status": "error", "message": str(ex)})
 
 
-def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
+def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate", model=None):
     """
     Compute NT titres for box plot using the same formula as the Excel template.
 
@@ -808,6 +920,8 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
       "nt_boundary" — average substituting A5 for low-boundary and A11 for high-boundary
                       replicates (used when boundary toggle ON)
 
+    model — a read_plate_model() result to reuse; read from file_bytes if omitted.
+
     Returns:
       {
         pseudotype: [
@@ -820,19 +934,20 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
     """
     target_fraction = (100 - threshold_pct) / 100
 
-    wb = load_workbook(BytesIO(file_bytes), data_only=True)
+    if model is None:
+        model = read_plate_model(file_bytes)
 
     quad_defs = get_section_defs(assay_mode)
 
     plate_sheets = sorted(
-        [s for s in wb.sheetnames if re.match(r"^Plate\d+$", s)],
+        _plate_sheet_names(model, numbered_only=True),
         key=lambda s: int(s[5:]),
     )
 
     grouped = {}
 
     for sheet_name in plate_sheets:
-        ws = wb[sheet_name]
+        ws = model["plates"][sheet_name]
 
         # Dilutions A5:A12 (8 values)
         # Index 0 = A5 (lowest tested dilution)
@@ -840,7 +955,7 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
         # Index 7 = A12 (NSC slot — not a real dilution point)
         dilutions = []
         for row in range(5, 13):
-            val = ws[f"A{row}"].value
+            val = ws[f"A{row}"]
             try:
                 dilutions.append(float(val))
             except (ValueError, TypeError):
@@ -850,12 +965,12 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
         dil_high = dilutions[6]  # A11 — upper boundary limit
 
         for quad in quad_defs:
-            pt_val = ws[quad["pt_cell"]].value
+            pt_val = ws[quad["pt_cell"]]
             if not pt_val or not str(pt_val).strip():
                 continue
 
             pseudotype = str(pt_val).strip()
-            sid_val    = ws[quad["sid_cell"]].value
+            sid_val    = ws[quad["sid_cell"]]
             sample     = str(sid_val).strip() if sid_val and str(sid_val).strip() else "Unlabelled"
 
             # rep_data: list of (nt_valid_or_None, boundary_flag)
@@ -865,7 +980,7 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
             for col in quad["cols"]:
                 lum = []
                 for row in range(5, 13):
-                    val = ws[f"{col}{row}"].value
+                    val = ws[f"{col}{row}"]
                     try:
                         lum.append(float(val))
                     except (ValueError, TypeError):
@@ -897,7 +1012,7 @@ def _compute_boxplot_data(file_bytes, threshold_pct, assay_mode="triplicate"):
             first_col = quad["cols"][0]
             ref_nsc = None
             try:
-                ref_nsc = float(ws[f"{first_col}12"].value)
+                ref_nsc = float(ws[f"{first_col}12"])
             except (ValueError, TypeError):
                 pass
             ref_target = round(ref_nsc * target_fraction, 2) if ref_nsc else None
@@ -942,7 +1057,6 @@ def boxplot_data(file_id):
 
     try:
         file_info = in_memory_files[file_id]
-        file_bytes = file_info["data"]
         assay_layout = file_info.get("assay_layout", "triplicate")
         section_defs = get_section_defs(assay_layout)
 
@@ -952,21 +1066,8 @@ def boxplot_data(file_id):
             name = sd["name"].lower()  # e.g. "q1" or "s1"
             section_active[sd["name"]] = request.args.get(name, "true").lower() != "false"
 
-        # ── Cache hit (raw data — boundary filtering applied per-request) ──
-        bp_cache = file_info.get("boxplot_cache", {})
-        if threshold in bp_cache:
-            logger.info("BOXPLOT  NT%s — cache hit", threshold)
-            raw_grouped = bp_cache[threshold]["data"]
-        else:
-            # ── Compute ──────────────────────────────────────────────
-            logger.info("BOXPLOT  NT%s — computing …", threshold)
-            _t = time.time()
-            raw_grouped = _compute_boxplot_data(file_bytes, int(threshold), assay_mode=assay_layout)
-            logger.info("BOXPLOT  NT%s — done in %.2fs", threshold, time.time() - _t)
-            file_info.setdefault("boxplot_cache", {})[threshold] = {
-                "titre_label": f"NT{threshold}",
-                "data":        raw_grouped,
-            }
+        # Raw data is cached per threshold; boundary + section filtering is per request
+        raw_grouped = _get_boxplot_raw(file_info, threshold)
 
         # ── Apply boundary mode: pick which NT value to use ──────────
         # Build a fresh view — never mutate the cached dicts
@@ -985,14 +1086,14 @@ def boxplot_data(file_id):
             if kept:
                 filtered[pt] = kept
 
-        # ── Filter to active sections ────────────────────────────────
-        wb_f = load_workbook(BytesIO(file_bytes), data_only=True)
+        # ── Filter to active sections (from the cached plate model) ──
+        model = _get_plate_model(file_info)
         allowed = set()
-        for sheet in [s for s in wb_f.sheetnames if re.match(r"^Plate\d+$", s)]:
-            ws_f = wb_f[sheet]
+        for sheet in _plate_sheet_names(model, numbered_only=True):
+            grid = model["plates"][sheet]
             for sd in section_defs:
                 if section_active.get(sd["name"], True):
-                    val = ws_f[sd["pt_cell"]].value
+                    val = grid[sd["pt_cell"]]
                     if val and str(val).strip():
                         allowed.add(str(val).strip())
         if allowed:
@@ -1077,16 +1178,14 @@ def download_memory(file_id):
         flash("File not found in memory.", "danger")
         return redirect(url_for("index"))
 
-    # Block until background R thread finishes embedding plots (max 120s)
-    deadline = time.time() + 120
-    while not file_info.get("plots_ready") and time.time() < deadline:
-        time.sleep(1)
-
-    file_stream = BytesIO(file_info["data"])
-    file_stream.seek(0)
+    # Wait (max 120s) for the background R thread to finish embedding plots.
+    # The thread signals the event the moment it is done, so there is no polling.
+    plots_event = file_info.get("plots_event")
+    if plots_event is not None and not file_info.get("plots_ready"):
+        plots_event.wait(120)
 
     return send_file(
-        file_stream,
+        BytesIO(file_info["data"]),
         as_attachment=True,
         download_name=file_info["name"],
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -1101,30 +1200,12 @@ def generate_graphs():
         return redirect(url_for("index"))
 
     file_info = in_memory_files[file_id]
-    file_bytes = file_info["data"]
     filename = file_info["name"]
-
-    r_script = os.path.join(os.getcwd(), "process_data.R")
-
     settings = load_settings()
-    include_timestamp = settings.get("timestamp_in_filename", True)
-    default_colours = {"Q1": "#ff7e79", "Q2": "#ffd479", "Q3": "#009193", "Q4": "#d783ff", "S5": "#6aa84f", "S6": "#c27ba0"}
 
     graph_preset    = request.form.get("graph_preset", "").strip()
     graph_quadrants = request.form.get("graph_quadrants", "").strip()
-
-    if graph_preset and graph_preset in settings.get("presets", {}):
-        colours = settings["presets"][graph_preset]
-    else:
-        active_preset_name = settings.get("selected_preset", None)
-        colours = settings.get("presets", {}).get(active_preset_name, default_colours)
-
-    q1_colour = colours.get("Q1", default_colours["Q1"])
-    q2_colour = colours.get("Q2", default_colours["Q2"])
-    q3_colour = colours.get("Q3", default_colours["Q3"])
-    q4_colour = colours.get("Q4", default_colours["Q4"])
-    s5_colour = colours.get("S5", default_colours["S5"])
-    s6_colour = colours.get("S6", default_colours["S6"])
+    colours = _resolve_colours(settings, graph_preset)
 
     assay_layout = file_info.get("assay_layout", "triplicate")
     is_duplicate = (assay_layout == "duplicate")
@@ -1147,52 +1228,44 @@ def generate_graphs():
     while len(sec_flags) < 6:
         sec_flags.append("true")
 
+    plot_args = _summary_plot_args(
+        settings, colours, sec_flags, assay_layout, os.path.splitext(filename)[0],
+        file_info.get("graph_labels"), file_info.get("graph_legend_title"),
+    )
+    png_filename = os.path.splitext(filename)[0] + ".png"
+
+    def _send(png_bytes):
+        return send_file(BytesIO(png_bytes), mimetype="image/png",
+                         as_attachment=True, download_name=png_filename)
+
+    # Same arguments as a graph already drawn (including the initial background
+    # render) → the PNG is identical, so serve it without re-running R.
+    plot_cache = file_info.setdefault("_summary_plot_cache", {})
+    cache_key = tuple(plot_args)
+    cached = plot_cache.get(cache_key)
+    if cached is not None:
+        logger.info("GRAPH    summary served from cache")
+        return _send(cached)
+
+    work_dir = tempfile.mkdtemp(prefix="ntagraph_")
     try:
-        file_stream = BytesIO(file_bytes)
-        file_stream.seek(0)
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp_input:
-            tmp_input.write(file_stream.read())
-            input_path = tmp_input.name
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp_output:
-            output_plot_path = tmp_output.name
-
-        plot_title = os.path.splitext(filename)[0]
+        input_path = _write_temp(work_dir, "input.xlsx", file_info["data"])
+        output_plot_path = os.path.join(work_dir, "summary.png")
+        _t = time.time()
         subprocess.run(
-            [
-                "Rscript", r_script,
-                input_path, output_plot_path,
-                str(include_timestamp).lower(),
-                q1_colour, q2_colour, q3_colour, q4_colour,
-                plot_title,
-                sec_flags[0], sec_flags[1], sec_flags[2], sec_flags[3],
-                assay_layout,
-                sec_flags[4], sec_flags[5],
-                s5_colour, s6_colour,
-                json.dumps(file_info.get("graph_labels") or {}),
-                file_info.get("graph_legend_title") or "",
-            ],
+            ["Rscript", os.path.join(os.getcwd(), "process_data.R"),
+             input_path, output_plot_path] + plot_args + ["true"],  # summary_only: skip plate PNGs
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
+        logger.info("GRAPH    summary regenerated in %.1fs", time.time() - _t)
 
         with open(output_plot_path, "rb") as f:
-            image_bytes = BytesIO(f.read())
-
-        image_bytes.seek(0)
-        os.remove(input_path)
-        os.remove(output_plot_path)
-
-        png_filename = os.path.splitext(filename)[0] + ".png"
-        return send_file(
-            image_bytes,
-            mimetype="image/png",
-            as_attachment=True,
-            download_name=png_filename
-        )
+            png_bytes = f.read()
+        _cache_put(plot_cache, cache_key, png_bytes, _SUMMARY_PLOT_CACHE_MAX)
+        return _send(png_bytes)
 
     except subprocess.CalledProcessError as e:
         flash(f"R script failed: {e.stderr}", "danger")
@@ -1201,6 +1274,9 @@ def generate_graphs():
     except Exception as e:
         flash(f"Unexpected error: {str(e)}", "danger")
         return redirect(url_for("index"))
+
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 @app.route("/plots_ready/<file_id>")
@@ -1257,8 +1333,13 @@ def get_settings():
 
 @app.route("/get_template_dilutions")
 def get_template_dilutions():
+    """Dilutions (A5:A12) of the active template — or, with ?layout=duplicate,
+    of the duplicate assay template."""
     try:
-        template_path = load_template_path()
+        if request.args.get("layout") == "duplicate":
+            template_path = load_duplicate_template_path()
+        else:
+            template_path = load_template_path()
         wb = load_workbook(template_path, data_only=True)
         ws = wb.active
         
@@ -1322,8 +1403,7 @@ def create_template_variant():
         return jsonify({"status": "error", "message": f"A file named '{safe_name}.xlsx' already exists. Choose a different name."}), 400
 
     try:
-        import openpyxl as _xl
-        wb = _xl.load_workbook(source_path)
+        wb = load_workbook(source_path)
         ws = wb.active
         for i, val in enumerate(dilutions):
             ws[f"A{5 + i}"] = val
@@ -1429,22 +1509,13 @@ def _run_fitting(file_id, include_lod_override=None):
     Returns a Flask response.
     """
     file_info = in_memory_files[file_id]
-    file_bytes = file_info["data"]
     filename = file_info["name"]
 
+    output_dir = tempfile.mkdtemp(prefix="sigmoid_")
     try:
-        file_stream = BytesIO(file_bytes)
-        file_stream.seek(0)
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp_excel:
-            tmp_excel.write(file_stream.read())
-            excel_path = tmp_excel.name
-
-        output_dir = tempfile.mkdtemp(prefix="sigmoid_")
-
         sigmoid_csv_path = os.path.join(output_dir, "sigmoidData.csv")
         assay_layout = file_info.get("assay_layout", "triplicate")
-        generate_sigmoid_csv(excel_path, sigmoid_csv_path, assay_mode=assay_layout)
+        generate_sigmoid_csv(BytesIO(file_info["data"]), sigmoid_csv_path, assay_mode=assay_layout)
 
         settings = load_settings()
         include_timestamp = settings.get("timestamp_in_filename", True)
@@ -1501,11 +1572,6 @@ def _run_fitting(file_id, include_lod_override=None):
             with open(plot_path, 'rb') as f:
                 output_files[plot_file] = f.read()
 
-        os.remove(excel_path)
-        for f in os.listdir(output_dir):
-            os.remove(os.path.join(output_dir, f))
-        os.rmdir(output_dir)
-
         fitting_id = uuid.uuid4().hex
         in_memory_files[fitting_id] = {
             "data": output_files,
@@ -1515,10 +1581,15 @@ def _run_fitting(file_id, include_lod_override=None):
             "excel_file_id": file_id,
             "include_lod": lod_bool,
         }
-        # Store fitting_id server-side so analysis hub can unlock comparison card
-        # Also clear any cached comparison since the IC50s have changed
-        in_memory_files[file_id]["fitting_id"] = fitting_id
-        in_memory_files[file_id].pop("comparison_id", None)
+        # Store fitting_id server-side so analysis hub can unlock comparison card.
+        # The previous fit and its comparison are superseded (the IC50s have
+        # changed), so drop them from memory rather than leaving them orphaned.
+        superseded = (file_info.get("fitting_id"), file_info.get("comparison_id"))
+        file_info["fitting_id"] = fitting_id
+        file_info.pop("comparison_id", None)
+        for old_id in superseded:
+            if old_id and old_id != fitting_id:
+                in_memory_files.pop(old_id, None)
 
         _proc_elapsed = round(time.time() - _proc_start, 1)
         return render_template(
@@ -1538,6 +1609,8 @@ def _run_fitting(file_id, include_lod_override=None):
     except Exception as e:
         flash(f"Curve fitting error: {str(e)}", "danger")
         return redirect(url_for("analysis_hub", file_id=file_id))
+    finally:
+        shutil.rmtree(output_dir, ignore_errors=True)
 
 
 @app.route("/perform_curve_fitting", methods=["POST"])
@@ -1570,6 +1643,16 @@ def refit_sigmoids():
 
     return _run_fitting(file_id, include_lod_override=include_lod_override)
 
+def _timestamped_name(filename, skip_if_dated=False):
+    """Download name with today's date appended when the timestamp setting is on."""
+    if not load_settings().get("timestamp_in_filename", False):
+        return filename
+    base, ext = os.path.splitext(filename)
+    if skip_if_dated and re.search(r'\d{4}-\d{2}-\d{2}', base):
+        return filename
+    return f"{base}_{datetime.now().strftime('%Y-%m-%d')}{ext}"
+
+
 @app.route("/download_sigmoid/<fitting_id>/<filename>")
 def download_sigmoid(fitting_id, filename):
     if fitting_id not in in_memory_files:
@@ -1595,14 +1678,8 @@ def download_sigmoid(fitting_id, filename):
     else:
         mimetype = 'application/octet-stream'
 
-    download_name = filename
-    settings = load_settings()
-    if settings.get("timestamp_in_filename", False):
-        ts = datetime.now().strftime("%Y-%m-%d")
-        base, ext = os.path.splitext(filename)
-        # Skip if filename already contains a date stamp (e.g. IC50 files)
-        if not re.search(r'\d{4}-\d{2}-\d{2}', base):
-            download_name = f"{base}_{ts}{ext}"
+    # Skip the stamp if the filename already contains a date (e.g. IC50 files)
+    download_name = _timestamped_name(filename, skip_if_dated=True)
 
     return send_file(
         file_bytes,
@@ -1643,19 +1720,20 @@ def generate_sigmoid_graph(fitting_id):
         _plot_settings_lod = load_settings()
         show_lod_bool = _plot_settings_lod.get("lod_censor_include", False)
 
-    tmp_dir = None
+    # The plot depends only on this fitting's (immutable) CSVs and the filters,
+    # so each filter combination is rendered by R at most once.
+    cache_key = (show_good, show_unstable, show_lod_bool, show_poor_fit)
+    plot_cache = file_info.setdefault("_sigmoid_plot_cache", {})
+    png_bytes = plot_cache.get(cache_key)
+    if png_bytes is not None:
+        file_info["data"]["sigmoid_combined.png"] = png_bytes  # latest render for download
+        return send_file(BytesIO(png_bytes), mimetype="image/png")
+
+    tmp_dir = tempfile.mkdtemp(prefix="sigplot_")
     try:
-        tmp_dir = tempfile.mkdtemp(prefix="sigplot_")
-
-        raw_csv = os.path.join(tmp_dir, "sigmoidData.csv")
-        with open(raw_csv, "wb") as f:
-            f.write(file_info["data"]["sigmoidData.csv"])
-
+        raw_csv = _write_temp(tmp_dir, "sigmoidData.csv", file_info["data"]["sigmoidData.csv"])
         ic50_filename = file_info["ic50_filename"]
-        ic50_csv = os.path.join(tmp_dir, ic50_filename)
-        with open(ic50_csv, "wb") as f:
-            f.write(file_info["data"][ic50_filename])
-
+        ic50_csv = _write_temp(tmp_dir, ic50_filename, file_info["data"][ic50_filename])
         output_png = os.path.join(tmp_dir, "sigmoid_combined.png")
 
         r_script = os.path.join(os.getcwd(), "plot_sigmoids.R")
@@ -1672,8 +1750,9 @@ def generate_sigmoid_graph(fitting_id):
         with open(output_png, "rb") as f:
             png_bytes = f.read()
 
-        # Store latest render for download
-        in_memory_files[fitting_id]["data"]["sigmoid_combined.png"] = png_bytes
+        # Store latest render for download, and remember it for this filter combination
+        file_info["data"]["sigmoid_combined.png"] = png_bytes
+        _cache_put(plot_cache, cache_key, png_bytes, _SIGMOID_PLOT_CACHE_MAX)
 
         return send_file(BytesIO(png_bytes), mimetype="image/png")
 
@@ -1682,16 +1761,7 @@ def generate_sigmoid_graph(fitting_id):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     finally:
-        if tmp_dir and os.path.exists(tmp_dir):
-            for fn in os.listdir(tmp_dir):
-                try:
-                    os.remove(os.path.join(tmp_dir, fn))
-                except Exception:
-                    pass
-            try:
-                os.rmdir(tmp_dir)
-            except Exception:
-                pass
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 # ════════════════════════════════════════════════════════════════
@@ -1723,9 +1793,9 @@ def _run_comparison(excel_file_id, fitting_id):
     directly from the Excel file) and the IC50 comparison, so Python just
     orchestrates temp files and reads back the CSV results.
     """
+    work_dir = tempfile.mkdtemp(prefix="comparison_")
     try:
         excel_info = in_memory_files[excel_file_id]
-        excel_bytes = BytesIO(excel_info["data"])
 
         fitting_info = in_memory_files[fitting_id]
         if fitting_info.get("type") != "sigmoid_results":
@@ -1739,21 +1809,16 @@ def _run_comparison(excel_file_id, fitting_id):
 
         ic50_bytes = fitting_info["data"][ic50_filename]
 
-        # Write Excel and IC50 CSV to temp files for R
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp_excel:
-            tmp_excel.write(excel_bytes.getvalue())
-            excel_path = tmp_excel.name
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as tmp_ic50:
-            tmp_ic50.write(ic50_bytes)
-            ic50_path = tmp_ic50.name
-
-        output_dir = tempfile.mkdtemp(prefix="comparison_")
+        # Write Excel and IC50 CSV to the private work dir for R (removed in finally)
+        excel_path = _write_temp(work_dir, "input.xlsx", excel_info["data"])
+        ic50_path = _write_temp(work_dir, "ic50.csv", ic50_bytes)
+        output_dir = os.path.join(work_dir, "out")
+        os.makedirs(output_dir)
 
         # R now receives the Excel file directly (not a pre-computed NT50 CSV)
         r_script = os.path.join(os.getcwd(), "compare_titres.R")
         cmp_settings = load_settings()
-        cv_threshold = f"{CV_THRESHOLD_PCT:g}"
+        cv_threshold = f"{COMPARISON_CV_THRESHOLD_PCT:g}"
         assay_layout = excel_info.get("assay_layout", "triplicate")
         include_lod = "TRUE" if cmp_settings.get("lod_censor_include", False) else "FALSE"
 
@@ -1782,13 +1847,6 @@ def _run_comparison(excel_file_id, fitting_id):
                 with open(filepath, 'rb') as f:
                     output_files[fname] = f.read()
 
-        # Clean up temp files
-        os.remove(excel_path)
-        os.remove(ic50_path)
-        for f in os.listdir(output_dir):
-            os.remove(os.path.join(output_dir, f))
-        os.rmdir(output_dir)
-
         # Store results in memory
         comparison_id = uuid.uuid4().hex
         in_memory_files[comparison_id] = {
@@ -1798,8 +1856,6 @@ def _run_comparison(excel_file_id, fitting_id):
         }
 
         # Parse stats and mismatches for template rendering
-        import csv as py_csv
-
         stats = {}
         if 'comparison_stats.csv' in output_files:
             csv_data = output_files['comparison_stats.csv'].decode('utf-8')
@@ -1817,7 +1873,7 @@ def _run_comparison(excel_file_id, fitting_id):
                     cv = float(row.get('cv_percent', 0) or 0)
                 except ValueError:
                     cv = 0
-                if cv > CV_THRESHOLD_PCT:
+                if cv > COMPARISON_CV_THRESHOLD_PCT:
                     mismatches.append({
                         'Sample':     row.get('Sample_ID', ''),
                         'Virus':      row.get('Pseudotype', ''),
@@ -1834,7 +1890,10 @@ def _run_comparison(excel_file_id, fitting_id):
         in_memory_files[comparison_id]["mismatches"] = mismatches
         in_memory_files[comparison_id]["has_plot"]   = has_plot
         # Store back-reference so the hub and compare_titres_page can find the cache
-        in_memory_files[excel_file_id]["comparison_id"] = comparison_id
+        previous_cmp_id = excel_info.get("comparison_id")
+        excel_info["comparison_id"] = comparison_id
+        if previous_cmp_id and previous_cmp_id != comparison_id:
+            in_memory_files.pop(previous_cmp_id, None)  # superseded result
 
         _proc_elapsed = round(time.time() - _proc_start, 1)
         return render_template(
@@ -1859,6 +1918,8 @@ def _run_comparison(excel_file_id, fitting_id):
         logger.exception("_run_comparison exception: %s", e)
         flash(f"Comparison error: {str(e)}", "danger")
         return redirect(url_for("analysis_hub", file_id=excel_file_id))
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 @app.route("/download_comparison/<comparison_id>/<filename>")
@@ -1892,13 +1953,7 @@ def download_comparison(comparison_id, filename):
         mimetype = 'application/octet-stream'
         as_attachment = True
     
-    download_name = filename
-    if as_attachment:
-        settings = load_settings()
-        if settings.get("timestamp_in_filename", False):
-            ts = datetime.now().strftime("%Y-%m-%d")
-            base, ext = os.path.splitext(filename)
-            download_name = f"{base}_{ts}{ext}"
+    download_name = _timestamped_name(filename) if as_attachment else filename
 
     return send_file(
         file_bytes,
@@ -1932,149 +1987,35 @@ def pm_load_presets():
     return {}
 
 
+_pm_presets_lock = threading.Lock()
+
+
 def _pm_write_presets(presets):
-    with open(PM_PRESETS_FILE, 'w') as f:
-        json.dump(presets, f, indent=4)
+    write_json_atomic(PM_PRESETS_FILE, presets)
 
 
 def pm_save_preset(name, settings):
-    presets = pm_load_presets()
-    presets[name] = settings
-    _pm_write_presets(presets)
+    with _pm_presets_lock:
+        presets = pm_load_presets()
+        presets[name] = settings
+        _pm_write_presets(presets)
     return True
 
 
 def pm_delete_preset(name):
-    presets = pm_load_presets()
-    if name in presets:
-        del presets[name]
-        _pm_write_presets(presets)
-        return True
+    with _pm_presets_lock:
+        presets = pm_load_presets()
+        if name in presets:
+            del presets[name]
+            _pm_write_presets(presets)
+            return True
     return False
 
 
-def pm_format_id(entry, prefix, suffix='', id_length=0, pad_char='0'):
-    if not entry or entry.strip() == "":
-        return None
-    if entry.startswith('!'):
-        return entry[1:]
-    if id_length > 0:
-        entry = entry.zfill(id_length) if pad_char == '0' else entry.rjust(id_length, pad_char)
-    return f"{prefix}{entry}{suffix}"
-
-
-def pm_build_grid(sample_ids, replicate_count, layout_mode,
-                  pos_label='PosCtrl', neg_label='NegCtrl', ctrl3_label='Ctrl3',
-                  include_pos=True, include_neg=True, include_ctrl3=True):
-    grid = [["" for _ in range(12)] for _ in range(8)]
-    if layout_mode == 'vertical':
-        fill_positions = []
-        control_labels = []
-        if include_pos:
-            control_labels += [pos_label] * replicate_count
-        if include_neg:
-            control_labels += [neg_label] * replicate_count
-        if include_ctrl3:
-            control_labels += [ctrl3_label] * replicate_count
-        control_col = 0
-        control_row = 0
-        for label in control_labels:
-            if control_row >= 8:
-                control_row = 0
-                control_col += 1
-                if control_col >= 12:
-                    break
-            grid[control_row][control_col] = label
-            control_row += 1
-        for col in range(12):
-            for row in range(8):
-                if grid[row][col] == "":
-                    fill_positions.append((row, col))
-        idx = 0
-        for sid in sample_ids:
-            for _ in range(replicate_count):
-                if idx >= len(fill_positions):
-                    break
-                r, c = fill_positions[idx]
-                grid[r][c] = sid
-                idx += 1
-    elif layout_mode == 'horizontal':
-        current_row = 0
-        col = 0
-        if include_pos:
-            for rep in range(replicate_count):
-                grid[current_row][col + rep] = pos_label
-            current_row += 1
-        if include_neg:
-            for rep in range(replicate_count):
-                grid[current_row][col + rep] = neg_label
-            current_row += 1
-        if include_ctrl3:
-            for rep in range(replicate_count):
-                grid[current_row][col + rep] = ctrl3_label
-            current_row += 1
-        sample_idx = 0
-        while sample_idx < len(sample_ids):
-            if current_row >= 8:
-                current_row = 0
-                col += replicate_count
-                if col + replicate_count > 12:
-                    break
-            for rep in range(replicate_count):
-                if col + rep < 12:
-                    grid[current_row][col + rep] = sample_ids[sample_idx]
-            current_row += 1
-            sample_idx += 1
-    return grid
-
-
-@app.route('/plate_mapper', methods=['GET', 'POST'])
+@app.route('/plate_mapper')
 def plate_mapper():
-    if request.method == 'POST':
-        prefix = request.form.get('prefix', '')
-        suffix = request.form.get('suffix', '')
-        pos_label = request.form.get('pos_label', '').strip() or "Control 1"
-        neg_label = request.form.get('neg_label', '').strip() or "Control 2"
-        ctrl3_label = request.form.get('ctrl3_label', '').strip() or "Control 3"
-        include_pos = 'include_pos' in request.form
-        include_neg = 'include_neg' in request.form
-        include_ctrl3 = 'include_ctrl3' in request.form
-        replicate_count = int(request.form.get('replicate_count', 2) or 2)
-        id_length = int(request.form.get('id_length', 0) or 0)
-        pad_char = (request.form.get('pad_char', '0') or '0')[:1] or '0'
-        layout_mode = request.form.get('layout_mode', 'vertical')
-        plate_count = int(request.form.get('plate_count', 1) or 1)
-
-        plate_labels = []
-        for i in range(1, plate_count + 1):
-            label = request.form.get(f'plate_label_{i}', '').strip()
-            plate_labels.append(label or f"Plate {i}")
-
-        plates = []
-        for i in range(1, plate_count + 1):
-            raw = request.form.get(f'plate_{i}', '')
-            nums = [s.strip() for s in raw.replace(';', ',').split(',') if s.strip()]
-            formatted = [
-                pm_format_id(n, prefix, suffix, id_length, pad_char)
-                for n in nums
-                if pm_format_id(n, prefix, suffix, id_length, pad_char)
-            ]
-            plates.append(pm_build_grid(
-                formatted, replicate_count, layout_mode,
-                pos_label, neg_label, ctrl3_label,
-                include_pos, include_neg, include_ctrl3
-            ))
-
-        control_labels = set()
-        if include_pos:
-            control_labels.add(pos_label)
-        if include_neg:
-            control_labels.add(neg_label)
-        if include_ctrl3:
-            control_labels.add(ctrl3_label)
-
-        return render_template('plate_mapper_results.html', plates=plates, plate_labels=plate_labels,
-                               control_labels=control_labels)
+    # Plates are built client-side (plate_mapper.html); the old server-side POST
+    # handler rendered a template that no longer exists and has been removed.
     return render_template('plate_mapper.html')
 
 
@@ -2108,6 +2049,11 @@ def pm_api_delete_preset(name):
 # ════════════════════════════════════════════════════════════════
 # ELISA PROCESSOR
 # ════════════════════════════════════════════════════════════════
+
+def _safe_filename(title):
+    """Keep letters, digits, spaces, '_' and '-'; spaces become underscores."""
+    return ''.join(c for c in title if c.isalnum() or c in ' _-').strip().replace(' ', '_')
+
 
 _ELISA_BASE_FONT = Font(name='Aptos Narrow', size=12)
 _ELISA_BOLD_FONT = Font(name='Aptos Narrow', size=12, bold=True)
@@ -2611,8 +2557,7 @@ def elisa_generate():
         wb.save(buf)
         buf.seek(0)
         safe_date  = date_str.replace('/', '-').replace(' ', '_') or 'nodate'
-        safe_title = ''.join(c for c in title if c.isalnum() or c in ' _-').strip().replace(' ', '_')
-        base       = safe_title if safe_title else 'ELISA_results'
+        base       = _safe_filename(title) or 'ELISA_results'
         return send_file(
             buf,
             as_attachment=True,
@@ -2733,8 +2678,7 @@ def fixed_generate():
         buf.seek(0)
         title      = (data.get('title') or '').strip()
         date_str   = (data.get('date') or '').strip()
-        safe_title = ''.join(c for c in title if c.isalnum() or c in ' _-').strip().replace(' ', '_')
-        base       = safe_title or 'Fixed_Dilution_Results'
+        base       = _safe_filename(title) or 'Fixed_Dilution_Results'
         name       = f'{base}_{date_str}.xlsx' if date_str else f'{base}.xlsx'
         logger.info("FIXED    built %d plate(s), %d summary row(s)", len(plates), n_rows)
         return send_file(
@@ -2750,4 +2694,4 @@ def fixed_generate():
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port)
+    app.run(host='0.0.0.0', port=port, threaded=True)

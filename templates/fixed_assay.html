@@ -102,6 +102,11 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
   color: var(--text-mid); margin-bottom: 0.6rem;
 }
 
+/* Per-plate name row (above the inner Layout / Data tabs) */
+.fx-plate-name { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+.fx-plate-name .form-label { font-size: 0.78rem; font-weight: 600; }
+.fx-plate-name input { width: 200px; }
+
 .fx-ctrl-item { width: 150px; }
 .fx-ctrl-chip {
   display: inline-block; font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
@@ -166,6 +171,7 @@ table.fx-grid td.well-ctrl { background: var(--well-ctrl-bg, rgba(46,155,174,0.0
         <div class="fx-hint mt-2">
           Number of plates is also set automatically when you upload the plate reader CSV.
           With pseudotypes, each plate layout is copied to one sheet per pseudotype, and the CSV plates are read in sheet order (P1 A, P1 B, …, P2 A, …).
+          Rename a plate with the <em>Plate name</em> box on its tab below (e.g. P1 → Donor 3, giving sheets "Donor 3 A", "Donor 3 B", …).
         </div>
         <div class="fx-hint mt-1" id="sheetSummary"></div>
       </div>
@@ -280,8 +286,9 @@ const POSITIONS = 48;               // 6 duplicate pairs x 8 rows
 
 let activePlate   = 0;
 let activeSubTabs = {};             // plate -> 0 (Layout) | 1+k (Data for pseudotype k)
-// layout: one 8x12 grid per plate; data: per plate, one 8x12 grid per pseudotype
-const store = { layout: [], data: [] };
+// layout: one 8x12 grid per plate; data: per plate, one 8x12 grid per pseudotype;
+// names: optional custom name per plate ('' = default "P1" / "Plate 1")
+const store = { layout: [], data: [], names: [] };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function emptyGrid() { return Array.from({length: 8}, () => Array(12).fill('')); }
@@ -301,8 +308,43 @@ function pseudotypes() {
   const ids = rawPseudoIds();
   return Array.from({length: nPseudo()}, (_, k) => (ids[k] || String.fromCharCode(65 + k)).toUpperCase());
 }
+// ── Plate names ─────────────────────────────────────────────────────────────
+// Excel sheet names: max 31 chars, none of [ ] : * ? / \
+const SHEET_MAX = 31;
+const BAD_SHEET_CHARS = /[\[\]:*?\/\\]/g;
+function plateName(pi) { return (store.names[pi] || '').trim(); }
+function plateLabel(pi) { return plateName(pi) || `Plate ${pi + 1}`; }
+
 function sheetName(pi, k, pts = pseudotypes()) {
-  return pseudoMode() ? `P${pi + 1} ${pts[k]}` : `Plate ${pi + 1}`;
+  if (!pseudoMode()) return plateLabel(pi).slice(0, SHEET_MAX);
+  // Trim the plate part (not the pseudotype) so the suffix survives the 31-char limit
+  const suffix = ` ${pts[k]}`;
+  const base = plateName(pi) || `P${pi + 1}`;
+  return base.slice(0, Math.max(1, SHEET_MAX - suffix.length)) + suffix;
+}
+
+function plateSheetsText(pi) {
+  const pts = pseudotypes();
+  const names = pts.map((_, k) => sheetName(pi, k, pts));
+  const shown = names.slice(0, 6).join(', ') + (names.length > 6 ? ', …' : '');
+  return `Sheet${names.length === 1 ? '' : 's'}: ${shown}`;
+}
+
+function onPlateNameInput(pi, inp) {
+  const clean = inp.value.replace(BAD_SHEET_CHARS, '');
+  if (clean !== inp.value) inp.value = clean;
+  store.names[pi] = clean;
+  const tab = document.getElementById(`outer-tab-${pi}`);
+  if (tab) tab.textContent = plateLabel(pi);
+  const pts = pseudotypes();
+  pts.forEach((_, k) => {
+    const b = document.getElementById(`inner-data-${pi}-${k}`);
+    if (b) b.title = `Sheet "${sheetName(pi, k, pts)}"`;
+  });
+  const hint = document.getElementById(`plate-sheets-${pi}`);
+  if (hint) hint.textContent = plateSheetsText(pi);
+  renderSheetSummary();
+  renderStartPlateSelect();
 }
 function gridFor(kind, plate, ps) { return kind === 'layout' ? store.layout[plate] : store.data[plate][ps]; }
 
@@ -444,6 +486,7 @@ function defaultLayout() {
 function ensureStore(n) {
   while (store.layout.length < n) store.layout.push(defaultLayout());
   while (store.data.length < n)   store.data.push([]);
+  while (store.names.length < n)  store.names.push('');
   const m = nPseudo();
   store.data.forEach(arr => { while (arr.length < m) arr.push(emptyGrid()); });
 }
@@ -553,13 +596,30 @@ function renderPlates() {
   for (let pi = 0; pi < n; pi++) {
     const btn = document.createElement('button');
     btn.className = 'fx-tab-btn' + (pi === activePlate ? ' active' : '');
-    btn.textContent = `Plate ${pi + 1}`;
+    btn.id = `outer-tab-${pi}`;
+    btn.textContent = plateLabel(pi);
     btn.onclick = () => switchOuterTab(pi);
     bar.appendChild(btn);
 
     const pane = document.createElement('div');
     pane.className = 'fx-tab-pane' + (pi === activePlate ? ' active' : '');
     pane.id = `outer-pane-${pi}`;
+
+    // Plate name: replaces "P1" / "Plate 1" in the tab and the sheet names
+    const nameRow = document.createElement('div'); nameRow.className = 'fx-plate-name';
+    const nameLbl = document.createElement('label');
+    nameLbl.className = 'form-label mb-0'; nameLbl.htmlFor = `plate-name-${pi}`; nameLbl.textContent = 'Plate name';
+    const nameInp = document.createElement('input');
+    nameInp.type = 'text'; nameInp.className = 'form-control form-control-sm';
+    nameInp.id = `plate-name-${pi}`; nameInp.maxLength = 28;
+    nameInp.placeholder = pm ? `P${pi + 1}` : `Plate ${pi + 1}`;
+    nameInp.value = store.names[pi] || '';
+    nameInp.addEventListener('input', () => onPlateNameInput(pi, nameInp));
+    const nameHint = document.createElement('span');
+    nameHint.className = 'fx-hint'; nameHint.id = `plate-sheets-${pi}`;
+    nameHint.textContent = plateSheetsText(pi);
+    nameRow.append(nameLbl, nameInp, nameHint);
+    pane.appendChild(nameRow);
 
     // Inner tabs: Layout, then one Data tab per pseudotype ("A Data", "B Data", …)
     let sub = activeSubTabs[pi] ?? 0;
@@ -629,7 +689,7 @@ function renderStartPlateSelect() {
   const prev = sel.value;
   sel.innerHTML = '';
   for (let i = 0; i < nPlates(); i++) {
-    const o = document.createElement('option'); o.value = i; o.textContent = `Plate ${i + 1}`; sel.appendChild(o);
+    const o = document.createElement('option'); o.value = i; o.textContent = plateLabel(i); sel.appendChild(o);
   }
   sel.value = (prev !== '' && +prev < nPlates()) ? prev : activePlate;
   document.getElementById('perPlateHint').textContent =
@@ -656,7 +716,7 @@ function copyLayoutToAll() {
     store.layout[i] = src.map(r => r.slice());
     refreshGrid('layout', i); updateBadges(i);
   }
-  ntaToast(`Plate ${activePlate + 1} layout copied to all plates`, 'success', {duration: 3000});
+  ntaToast(`${plateLabel(activePlate)} layout copied to all plates`, 'success', {duration: 3000});
 }
 
 function parseSampleList() {
@@ -897,7 +957,7 @@ function triggerGenerate() {
   // One sheet per plate x pseudotype, each sharing that plate's layout
   const sheets = [], missingData = [], missingLayout = [];
   for (let i = 0; i < n; i++) {
-    if (!layoutHasSamples(store.layout[i])) missingLayout.push(i + 1);
+    if (!layoutHasSamples(store.layout[i])) missingLayout.push(plateLabel(i));
     for (let k = 0; k < m; k++) {
       const name = sheetName(i, k, pts);
       if (!gridHasData(store.data[i][k])) missingData.push(name);
@@ -906,7 +966,11 @@ function triggerGenerate() {
   }
   if (missingData.length === sheets.length) { ntaToast('No plate data yet — upload a CSV first', 'warning'); return; }
   if (missingData.length)   ntaToast(`No data on ${missingData.join(', ')}`, 'warning');
-  if (missingLayout.length) ntaToast(`No samples in the layout for plate ${missingLayout.join(', ')}`, 'warning');
+  if (missingLayout.length) ntaToast(`No samples in the layout for ${missingLayout.join(', ')}`, 'warning');
+  // Same name twice → the server adds " (2)", " (3)"… so every sheet is unique
+  const seen = new Set(), dupes = new Set();
+  sheets.forEach(s => { const key = s.name.toLowerCase(); if (seen.has(key)) dupes.add(s.name); seen.add(key); });
+  if (dupes.size) ntaToast(`Duplicate sheet name${dupes.size === 1 ? '' : 's'}: ${[...dupes].join(', ')} — a (2), (3)… suffix will be added`, 'warning');
 
   const payload = {
     title: document.getElementById('titleInput').value.trim(),
